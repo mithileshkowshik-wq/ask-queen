@@ -1,6 +1,6 @@
 # Ask Queen privacy policy
 
-Last updated: 25 November 2026. Applies to Ask Queen 1.0.0 and later.
+Last updated: 28 November 2026. Applies to Ask Queen 1.0.1 and later.
 
 Ask Queen is a Chrome extension with one purpose: to explain a position from a finished or analysed game of standard
 chess on chess.com or lichess.org, using the QUEEN chess language model. This policy says what the extension sends,
@@ -11,17 +11,22 @@ to whom, and what it keeps.
 - Nothing leaves your browser until you click an ask button in the Ask Queen panel.
 - A click sends the chess position, its moves and a few generation settings to a QUEEN server. If you saved a Hugging
   Face token, the token is sent too.
-- If that server fails in a way that may be temporary, the same request is sent once to a backup server.
+- If that server can't take the question (it can't be reached or is asleep), the same request is sent once to a backup server.
 - Those servers are run by third parties, who can see what is sent.
 - The answer is then shortened into a few points on your device, by Chrome's built-in AI model when it is ready and
   by the extension's own rules otherwise. Nothing extra leaves your browser for that.
+- Answers are kept on your device for up to 30 days, so a repeat question needs no request. You can clear them in
+  Settings.
+- Each answer has a link to lichess's analysis board. If you click it, your browser opens lichess.org with the
+  position in the address.
 - There are no analytics, no ads, no tracking, and nothing is sold.
 
 ## What is sent, and when
 
-A request is made only when you click one of these in the panel: **Explain …**, **Best move for …**, **Ask again**,
-**Try again**, **Try the other server**, or the re-ask button on an out-of-date answer. Opening a page, opening the
-panel and stepping through moves send nothing.
+A request is made only when you click one of these in the panel: **Would Queen play …?**, **Queen's move for …**,
+**Ask again**, **Try again**, **Try the other server**, or the re-ask button on an out-of-date answer. Opening a page,
+opening the panel and stepping through moves send nothing. Closing the panel does not stop a question you have
+already asked: it runs to its answer, and no new request is made for that.
 
 Each request contains:
 
@@ -32,8 +37,8 @@ Each request contains:
 | Generation settings | The answer length limit, the temperature, a seed number and, for one server, a fixed instruction sentence. None of these describe you. |
 | Your Hugging Face token | Only if you saved one in Settings. Sent as an `Authorization` header over HTTPS. |
 
-If the first server fails in a way that may be temporary (it can't be reached, is asleep, or times out), the same
-request is sent once to a backup server. That is the only request the extension makes without a click of its own. So
+If the first server can't take the question (it can't be reached, is asleep, or doesn't accept the request in time),
+the same request is sent once to a backup server. Once a server has accepted a question, it is not sent again. That is the only request the extension makes without a click of its own. So
 one question can reach two servers, and each server that is tried receives the request whether or not it answers.
 
 The extension does not send your username, the game's link or ID, the page address, clocks, chat, cookies, or anything
@@ -66,6 +71,20 @@ different address clears it, and the token does not go to the new address until 
 
 The author of this extension receives nothing. The extension has no server of its own.
 
+## Links that open another site
+
+Two links in the panel open a page on another site in a new tab. The extension makes no request for either. Nothing
+goes to that site unless you click, and then your browser opens the page as it would any link, without a referrer.
+
+- **Check with an engine on lichess**, under each answer. Its address is
+  `https://lichess.org/analysis/standard/` followed by the position Queen analysed (the FEN). So lichess.org receives
+  that position, along with what any site you visit sees: your IP address, your browser's headers, and your lichess
+  cookies if you are signed in there. Nothing else from the extension is in the address: no moves, no answer, no
+  token. [Lichess's privacy policy](https://lichess.org/privacy) covers what it does with a visit.
+- **Review it on the Chrome Web Store**, a one-time line under an answer after you have had a few. Its address
+  holds only the extension's public store ID. Clicking the link or its × ends the request for good. Nothing is offered
+  for a review, and the extension never learns whether you wrote one.
+
 ## Shortening the answer on your device
 
 When a QUEEN server has answered, the extension turns the answer into a short card: a few reasons, a key idea and one
@@ -95,27 +114,32 @@ Stored in Chrome's local extension storage, in this browser profile only, never 
 | Your server choice, and a custom server's address and type | To know where to send requests. |
 | Whether you have seen the first-use notice | So it is shown once. |
 | Which side the panel is docked on | So it stays where you put it. |
+| Queen's answers, for up to 30 days | So a repeat question opens at once and doesn't use the free servers. See [Answers kept on your device](#answers-kept-on-your-device). |
+| A count of the answers you have had, and whether you have closed the review request | So the one-time review request appears after a few answers and never again. |
 
 Only the extension's own background and Settings pages can read the token from this storage. The extension's scripts
 that run inside chess.com and lichess.org cannot, and neither can those sites. Settings shows a saved token only by
 its last four characters. The token is never logged. A server that receives your token could repeat it in its answer,
 so the background removes any copy of the token it finds in an answer, and any text shaped like a Hugging Face token,
-before the answer reaches the page. **Remove token** in Settings deletes the token, and removing the extension deletes
-everything above.
+before the answer reaches the page. **Remove token** in Settings deletes the token, **Clear saved answers** deletes
+the answers, and removing the extension deletes everything above.
 
-## Answers kept in memory
+## Answers kept on your device
 
-To avoid asking a free server the same thing twice, the extension keeps recent answers in the memory of its
-background process. They are never written to disk. Exactly what happens to them:
+To avoid asking a free server the same thing twice, the extension keeps Queen's answers in Chrome's local extension
+storage, in this browser profile only. They are never synced and never sent anywhere. Exactly what happens to them:
 
-- An answer is reused only for 15 minutes after it arrived.
-- At most 32 answers are held. When a 33rd arrives, the oldest is dropped.
-- An answer older than 15 minutes is not removed by a timer. It is dropped the next time the same question is asked,
-  or when newer answers push it out. Until then it stays in memory, unused.
-- All answers are dropped when you change the token or server settings, and when Chrome unloads the extension's
-  background process, which it does on its own after a period of inactivity and when the browser closes.
+- **What is kept:** the question (the position, its moves and which button you clicked) and the answer: Queen's
+  move and text, the short points if they were written with it, which server answered, and when. Your token is not
+  part of it, and neither is anything about the page, the game or the players.
+- **How long:** an answer is reused for up to 30 days after it arrived. After that it is not shown again and is
+  deleted.
+- **How many:** about 200 at most. When there are more, the oldest are deleted.
+- **When they are cleared:** when you click **Clear saved answers** in Settings, which also shows how many are kept;
+  when you change the token or server settings; and when you remove the extension.
 
-**Ask again** always skips this cache.
+A saved answer is marked "saved answer" under the card. **Ask again** always skips the saved answers and asks Queen
+afresh.
 
 ## What the extension reads on the page
 
@@ -124,13 +148,15 @@ This happens in your browser. It leaves your browser only as the position and mo
 you click.
 
 On games in progress, puzzles and chess variants the extension's button is hidden and nothing is sent. If you reach
-such a page with the panel already open, the question in flight is cancelled, any answer is removed, and the panel
-shows one short message saying why (for example "Available after the game ends"), with Close as its only button.
+such a page after asking, the question in flight is cancelled and any answer on screen is removed, whether the panel
+is open or closed. An open panel shows one short message saying why (for example "Available after the game ends"),
+with Close as its only button.
 
 ## What the extension never does
 
 - It does not sell your data, and it shares it with no one except the QUEEN servers a question is sent to: the
-  server tried first and, if that attempt fails, the backup.
+  server tried first and, if that attempt fails, the backup. The lichess link is yours to click or not: the extension
+  itself sends lichess nothing.
 - It does not use or transfer your data for anything unrelated to its single purpose.
 - It does not use your data for advertising, profiling, or to determine creditworthiness or for lending.
 - It contains no analytics, no trackers and no remotely loaded code.
@@ -142,6 +168,8 @@ Its use of data follows the Chrome Web Store User Data Policy, including the Lim
 
 - Use it without a token. Fewer questions are answered for free, but no credential is sent.
 - Remove your token in Settings at any time, and revoke it on Hugging Face.
+- Clear the saved answers in Settings at any time.
+- Don't click the lichess link if you don't want lichess.org to receive the position.
 - Point the extension at a server you run yourself.
 - Remove the extension to delete everything it stored.
 

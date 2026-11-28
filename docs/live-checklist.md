@@ -164,11 +164,14 @@ Extension version:
 Analysis board (https://lichess.org/analysis), after playing 1. e4 e5 2. Nf3 Nc6 3. Bc4
   "Ask Queen" button shown (yes / no):
   First-use notice shown on the first open, then "Got it" (yes / no):
-  Buttons offered (expected "Explain 3.Bc4" and "Best move for Black"):
-  Explain 3.Bc4: Copy FEN from the answer
+  Buttons offered (expected "Would Queen play 3.Bc4?" and "Queen's move for Black"; before 1.0.1 they read
+    "Explain 3.Bc4" and "Best move for Black", as in the records above):
+  Would Queen play 3.Bc4?: Copy FEN from the answer
     (expected r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3):
-  Best move for Black: Copy FEN from the answer
+  Queen's move for Black: Copy FEN from the answer
     (expected r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3):
+  "Check with an engine on lichess" opens that same position in a new tab (yes / no):
+  Panel closed during the wait: the button says "Thinking…", then "Answer ready" (yes / no):
   Buttons follow the board when stepping back one move (yes / no):
 
 Where the button must not appear

@@ -168,6 +168,19 @@
     <span id="ai-status" data-testid="opt-ai-status" role="status"></span>
   </section>
 
+  <section aria-labelledby="answers-h">
+    <h2 id="answers-h">Saved answers</h2>
+    <p class="help">
+      Ask Queen keeps Queen's answers on this device for up to 30 days, so asking the same question again opens at once
+      and doesn't use the free servers. They never leave this browser. Changing the token or a server above clears them.
+    </p>
+    <p class="saved" id="answers-count" data-testid="opt-answers-count">Checking…</p>
+    <div class="row">
+      <button type="button" class="quiet" id="answers-clear" data-testid="opt-answers-clear">Clear saved answers</button>
+      <span id="answers-status" data-testid="opt-answers-status" role="status"></span>
+    </div>
+  </section>
+
   <section aria-labelledby="keys-h" id="keys" hidden>
     <h2 id="keys-h">Keyboard shortcut</h2>
     <p class="saved" id="shortcut" data-testid="opt-shortcut"></p>

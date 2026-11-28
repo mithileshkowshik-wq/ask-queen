@@ -4,8 +4,8 @@
 
 | # | File | What it shows |
 |---|---|---|
-| 1 | `01-best-move.png` | The answer card for "Best move for White": Queen's move, the estimate chip, Why, Main line, Key idea and Other moves with their tags. |
-| 2 | `02-explain-move.png` | "Explain 4.O-O" where Queen prefers another move: the verdict, Queen's note on the move played with its tag, then the card. |
+| 1 | `01-best-move.png` | The answer card for "Queen's move for White": Queen's move, the estimate chip, Why, Main line, Key idea and Other moves with their tags. |
+| 2 | `02-explain-move.png` | "Would Queen play 4.O-O?" where Queen prefers another move: the verdict, Queen's note on the move played with its tag, then the card. |
 | 3 | `03-ask.png` | The ask view with a move selected, showing both ask buttons. |
 | 4 | `04-first-use.png` | The first-use notice naming the servers and what is sent. |
 
@@ -24,7 +24,7 @@
   extension's adapter reads, with a neutral style and Unicode chess pieces. The moves after 4.O-O only fill the list.
 - In shots 1 and 2 the panel is scrolled to the answer, as a user would scroll it. In shot 2 the answer is longer than
   the panel, so the last reason under Other moves runs below the fold.
-- **Last rendered:** 2026-11-26, with Chromium 158.0.8127.18.
+- **Last rendered:** 2026-11-28 (the 1.0.1 ask labels and first-use notice), with Chromium 158.0.8127.18.
 
 To render them again:
 

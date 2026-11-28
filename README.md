@@ -14,20 +14,22 @@ and Settings call the model Queen for short, so text quoted from them is spelled
 
 It does:
 
-- **Explain a move.** Click a move, then **Explain 14...Nf6**. QUEEN analyses the position *before* that move and says
-  what it would play. If that is the move you clicked, QUEEN agrees and explains it. If not, you get QUEEN's move and its
-  reasons.
-- **Find QUEEN's move.** **Best move for White** asks what QUEEN would play in the position on the board.
+- **Compare a move with QUEEN's.** Click a move, then **Would Queen play 14...Nf6?** QUEEN analyses the position
+  *before* that move and says what it would play. If that is the move you clicked, QUEEN agrees and explains it. If
+  not, you get QUEEN's move and its reasons.
+- **Find QUEEN's move.** **Queen's move for White** asks what QUEEN would play in the position on the board.
 - **Read the position for you**, including whose move it is. When it can't tell, it asks you: White or Black.
 
 It doesn't:
 
-- **Judge your move directly.** QUEEN explains only its own choice. When it prefers another move, the panel says so
-  plainly: "This explains Bd7. Queen can't judge Nf6 directly." If QUEEN's own text happens to rate the move you
-  played, that note is shown first, under "Queen on 14...Nf6", and it is still QUEEN's view of its own alternatives,
-  not a check of your move.
+- **Judge your move directly.** QUEEN explains only its own choice, and the panel says so under the buttons, before
+  you wait: "Queen always explains its own move. It comments on Nf6 only if it considered it." When QUEEN prefers
+  another move and has nothing on yours, the answer says "This explains Bd7. Queen can't judge Nf6 directly." If
+  QUEEN's own text happens to rate the move you played, that note is shown first, under "Queen on 14...Nf6", and it is
+  still QUEEN's view of its own alternatives, not a check of your move.
 - **Replace an engine.** QUEEN is a language model. Its explanations can be wrong, and the panel says so on every
-  screen. Check anything that matters with an engine.
+  screen. Check anything that matters with an engine: every answer has a link that opens its position in lichess
+  analysis.
 - **Work during a game**, on puzzles, or on Chess960 and other variants. See [Fair play](#fair-play).
 - **Run on your computer.** QUEEN needs a large GPU, so the extension uses free community servers. They can be slow,
   out of quota, asleep or gone. Only the last step, shortening QUEEN's answer into a card, happens on your computer.
@@ -54,12 +56,22 @@ selected is the line QUEEN gets.
 Then, on either site:
 
 1. Click **♛ Ask Queen** in the bottom corner. The first time, a short notice explains where your position is sent.
-2. Click **Explain 14...Nf6** or **Best move for White**. The button names exactly what will be asked.
+2. Click **Would Queen play 14...Nf6?** or **Queen's move for White**. The button names exactly what will be asked.
 3. Wait. An answer usually takes 15 to 60 seconds, and the free servers queue requests, so it can take longer. After
    two and a half minutes the extension gives up and tells you. **Cancel** stops it at any time.
 
-The answer is a short card, described under [The answer card](#the-answer-card). **Copy FEN** copies the analysed
-position. **Ask again** gets a fresh answer.
+You don't have to keep the panel open while you wait. Close it and the question keeps running: the Ask Queen button
+says "Thinking…", then "Answer ready", and opening the panel shows the answer.
+
+The answer is a short card, described under [The answer card](#the-answer-card). Under it:
+
+- **Copy FEN** copies the analysed position.
+- **Ask again** gets a fresh answer.
+- **Check with an engine on lichess** opens that position on lichess's analysis board in a new tab. Nothing is sent
+  to lichess unless you click it.
+
+An answer is kept on your device for up to 30 days, so the same question opens at once the next time, marked "saved
+answer". **Settings** shows how many are kept and has a **Clear saved answers** button.
 
 Good to know while you use it:
 
@@ -68,7 +80,10 @@ Good to know while you use it:
   position is marked "The board has moved", with one button to ask about the new one.
 - **If the move list can't be used** (some custom positions, or a list that disagrees with the pieces), QUEEN works
   from the pieces instead. The panel shows how it decided whose move it is, with a switch. Castling rights are then a
-  guess, and the panel says so. Only Best move is offered, because Explain needs the move before the position.
+  guess, and the panel says so. Only **Queen's move for …** is offered, because comparing a move needs the position
+  before it.
+- **Leaving the page stops the question.** So does a different question, or a page where Ask Queen is off. Stepping
+  through the moves of the same game does not.
 - **Move the panel** with the arrow in its header if it covers something. The side is remembered.
 - **Keyboard.** **Alt+Q** (⌥Q on a Mac) opens the panel wherever the Ask Queen button is showing, with focus on the
   main button. The panel's footer shows the key you actually have. Chrome can leave the key unbound, most often when
@@ -123,8 +138,8 @@ game, Game Review, an analysis board or a study. Otherwise it shows nothing:
 - **Chess960 and every other variant.** QUEEN only knows standard chess.
 - **Pages it doesn't recognise.** If it can't establish that a game is over, it stays hidden.
 
-If you reach one of these with the panel open, the question in flight is cancelled, any answer is removed, and the
-panel shows why ("Available after the game ends"), with Close as the only button.
+If you reach one of these, the question in flight is cancelled and any answer is removed, whether the panel is open
+or closed. An open panel shows why ("Available after the game ends"), with Close as the only button.
 
 The limit of this rule: the extension can't stop anyone copying a position into an analysis board by hand. Using any
 outside help during a game breaks the sites' rules, and that is on the player.
@@ -136,11 +151,13 @@ The full policy is in [PRIVACY.md](PRIVACY.md). In short:
 - **Nothing is sent until you click** an ask button. No background calls, no analytics, no ads.
 - **Each click sends** the position (FEN), the moves (SAN) and the generation settings to a QUEEN server. If you saved
   a Hugging Face token, it is sent too. Nothing else: no username, game link, clock or chat.
-- **A failed attempt is retried once** on a backup server, which then receives the same request.
+- **A question the first server can't take is retried once** on a backup server, which then receives the same request. Once a server has accepted a question, it is never sent again.
 - **The servers are third parties.** They are community-run Hugging Face Spaces, `boneyland/queen-pawn-8` and
   `hugging-apps/queen-pawn-8`. They are not run by Chess.com, Lichess, Princeton, Hugging Face or this project, and
   the people who run them can see what is sent.
-- **Stored in your browser only:** your token, your server choices, and two panel preferences.
+- **Stored in your browser only:** your token, your server choices, a few panel preferences, and QUEEN's answers
+  for up to 30 days. **Clear saved answers** in Settings removes the answers.
+- **The lichess link is an ordinary link.** Clicking it opens lichess.org with the analysed position in the address.
 - **The answer is shortened on your device**, by Chrome's built-in AI model when it is ready and by the extension's
   own rules otherwise. Nothing extra leaves your browser for that.
 
@@ -256,6 +273,8 @@ The code is plain JavaScript with no build step and no runtime dependencies:
 - **Site changes can break reading.** Both sites change their pages without notice. The extension checks the move list
   against the pieces and stops rather than guess, so the usual symptom is "Can't read this board", not a wrong answer.
 - **One question at a time** per browser, with a short pause between questions, out of courtesy to the free servers.
+- **A saved answer is the answer you got before.** A repeat question shows it again for up to 30 days. **Ask again**
+  asks QUEEN afresh.
 
 ## More detail
 

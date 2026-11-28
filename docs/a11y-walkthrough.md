@@ -12,6 +12,9 @@ and the "Chrome's on-device AI" section of Settings were added on 2026-11-25. Th
 stand-in for Chrome's model, in the tests `Browser card-…`, `Browser tidying…` and `Browser Settings: Chrome's
 on-device AI…`.
 
+Updated 2026-11-28 for 1.0.1: the ask buttons' new names (step 4), the link and the review request under an answer
+(step 8), closing the panel while Queen is thinking (steps 15b and 15c) and the "Saved answers" region of Settings.
+
 ## How to read the tables
 
 - **Given** is the role and name from the accessibility tree, in the tree's own notation.
@@ -30,13 +33,13 @@ reading order they come after everything on the chess site.
 |---|---|---|---|---|
 | 1. Find the launcher | Navigate to the end of the page or use the Form Controls rotor. The shortcut (⌥Q by default) skips straight to step 2. | `button "Ask Queen"`, with the shortcut in its `title` and `aria-keyshortcuts` | "Ask Queen, button". The shortcut may or may not be read as a hint. | On the launcher |
 | 2. Open | Press the launcher (VO-Space, Enter or Space) | `dialog "Ask Queen"`. It is non-modal: no `aria-modal`, no focus trap, and the page behind stays reachable. | "Ask Queen, web dialog" | On the dialog itself. With the shortcut, on the primary ask button instead. |
-| 3. First-use notice (first open only) | Read on, then press Got it | `heading "Before your first question" [level=3]`, two paragraphs naming the servers and what is sent, `link "Privacy policy (opens in a new tab)"`, `button "Got it"` | The heading, the paragraphs and the link, read as you move through them | Back on the dialog |
-| 4. The ask view | Read on | `heading "3.Bc4" [level=3]`, `paragraph: White played this. Black is to move.`, `button "Explain 3.Bc4"`, `button "Best move for Black"`, `button "Read the board again"` | Each in turn. The buttons name the move, so they make sense out of context. | Unchanged |
+| 3. First-use notice (first open only) | Read on, then press Got it | `heading "Before your first question" [level=3]`, two paragraphs naming the servers and what is sent, one saying answers are kept on the device for up to 30 days, `link "Privacy policy (opens in a new tab)"`, `button "Got it"` | The heading, the paragraphs and the link, read as you move through them | Back on the dialog |
+| 4. The ask view | Read on | `heading "3.Bc4" [level=3]`, `paragraph: White played this. Black is to move.`, `button "Would Queen play 3.Bc4?"`, `button "Queen's move for Black"`, `paragraph: Queen always explains its own move. It comments on Bc4 only if it considered it.`, `button "Read the board again"` | Each in turn. The buttons name the move, so they make sense out of context. | Unchanged |
 | 5. Step to another move on the site | Use the site's own controls | The heading and both button names change. Nothing is put in a live region. | Nothing from Ask Queen. Read the buttons again to hear the new move. | Kept on the same button if it still exists, otherwise on the dialog |
 | 6. Ask | Press an ask button | `status` now holds three paragraphs: "Queen is thinking…", "Position after 3.Bc4, Black to move", "Usually 15 to 60 seconds." The seconds counter is `text: 0 s`, outside the region. `button "Cancel"` appears. | The three sentences, once, politely (after current speech). The counter is not announced. | Stays on the button you pressed |
 | 7. A long wait | Wait 60 s, or for the backup server | The third paragraph becomes "Still waiting. Free servers queue requests." or "The first server didn't answer. Trying the backup server." | The status region again, with the new sentence | Unchanged |
 | 7b. The answer is being shortened | Wait, only when Chrome's model takes more than a quarter of a second | The same `status` holds "Queen has answered.", the position line, and "Shortening it on this device." `button "Cancel"` is still there. | The status region again, politely. Most answers skip this step. | Unchanged |
-| 8. The answer | Wait | The same `status` now holds `heading "Queen plays 4.Nxe5" [level=3]`. Below it, not in a live region: the context line, any caveat, then the card (step 9), `button "Copy FEN"`, `button "Ask again"`, and "Answered by … in 2 s". The answer is written once and not changed afterwards. | The headline only. Move past the ask buttons to read the rest. | Unchanged, or on the answer section if focus was on Cancel |
+| 8. The answer | Wait | The same `status` now holds `heading "Queen plays 4.Nxe5" [level=3]`. Below it, not in a live region: the context line, any caveat, then the card (step 9), `button "Copy FEN"`, `button "Ask again"`, `link "Check with an engine on lichess (opens in a new tab)"`, and "Answered by … in 2 s". After a few answers, one more line: "Finding this useful? A review helps other players find Ask Queen.", `link "Review it on the Chrome Web Store (opens in a new tab)"` and `button "Don't ask again"`; pressing either removes the line and leaves focus on the answer. The answer is written once and not changed afterwards. | The headline only. Move past the ask buttons to read the rest. | Unchanged, or on the answer section if focus was on Cancel |
 | 9. Read the card | VO-Right through it | In order: `paragraph: plus 1.51, White is better` and `paragraph: Queen's estimate after 4.Nxe5` (the visible "+1.51" chip is `aria-hidden`, so the number is given once, in words); `heading "Why 4.Nxe5" [level=4]` and a `list` of up to three `listitem`s; `heading "Main line" [level=4]` and `paragraph: 4.Nxe5 Qf6 5.O-O Ne6 6.d4 d6`; `heading "Key idea" [level=4]` and a paragraph; `heading "Other moves" [level=4]` and a `list` whose items read as the move, its tag and one line, for example "4.O-O Slightly worse …"; a collapsed disclosure "Queen's full answer"; and one paragraph saying who wrote the short text. In Explain, when Queen prefers another move and its text rates yours, `heading "Queen on 4.O-O" [level=4]` with its tag and line comes before the estimate. | Each in turn. The Headings rotor lists the card's sections. "Plus one point five one, White is better." | Unchanged |
 | 10. Queen's full answer | Tab to "Queen's full answer" and press Enter or Space | A disclosure (`summary`). Open, it holds Queen's text as paragraphs and lists, then `heading "Evaluation" [level=4]` and Queen's evaluation sentence. With no card (no clear move, or nothing to shorten) it is already open, and "There are no short points …" comes before it. | "Queen's full answer, collapsed" (wording varies), then "expanded" | On the disclosure |
 | 11. An error | For example, the free quota runs out | `alert` holds a level-3 heading and one sentence, for example "Queen's servers are busy" and "Too many questions are waiting right now, so give it a minute." Then one action button and `group: Details` (a collapsed disclosure). | The heading and the sentence at once, interrupting. | Unchanged |
@@ -44,6 +47,8 @@ reading order they come after everything on the chess site.
 | 13. The board moves under an answer | Step on the site while an answer is shown | The hidden `status` at the top of the dialog gets "The board has moved. This answer is for the earlier position." The same sentence is visible above the answer with one re-ask button, and `button "Ask again" [disabled]`. | The sentence, once, politely | Unchanged |
 | 14. The page becomes a game in progress, a variant or a puzzle | Navigate on the site | The same hidden `status` gets, for example, "Available after the game ends. Ask Queen stays off while a game is being played, whether you are playing or watching." The dialog keeps one button: `button "Close"`. | That sentence, once, politely | On the dialog if it was on a removed button |
 | 15. Close | Press Escape with focus in the panel, or press Close | The dialog leaves the tree. | "Ask Queen, button" as focus lands on the launcher | The launcher. If it is hidden, whatever had focus before the panel opened, else the page. |
+| 15b. Close while Queen is thinking | Press Escape or Close during steps 6 to 7b | The question keeps running. The launcher is `button "Ask Queen: Thinking…"`, and its visible text is "Thinking…". | "Ask Queen: Thinking…, button" as focus lands on it | The launcher |
+| 15c. The answer arrives while the panel is closed | Wait | The launcher becomes `button "Ask Queen: Answer ready"` (with a gold dot that is decoration only), and a `status` region next to it, outside the dialog, gets "Queen's answer is ready." If the question failed: `button "Ask Queen: Couldn't answer"` and "Queen couldn't answer." | The status sentence, once, politely | Unchanged. Pressing the launcher then opens the dialog with focus on the answer section, not on the dialog. |
 
 Other things that hold at every step:
 
@@ -54,16 +59,16 @@ Other things that hold at every step:
 - Keys pressed inside the panel are kept from the site's own shortcut handlers. Tab, Enter and Space keep their
   normal effect. VoiceOver's own commands are not touched.
 - When the side to move can't be detected, the ask view has `group "Side to move"` with two toggle buttons,
-  "White to move" and "Black to move", each with `aria-pressed`. "Best move" stays dimmed until one is pressed.
+  "White to move" and "Black to move", each with `aria-pressed`. "Queen's move" stays dimmed until one is pressed.
 
 ## The options page
 
-The page has `lang="en"`, the title "Ask Queen settings", one `main` landmark, a level-1 heading and five regions
+The page has `lang="en"`, the title "Ask Queen settings", one `main` landmark, a level-1 heading and six regions
 named by their level-2 headings.
 
 | Step | What you do | Given | Expected speech | Focus afterwards |
 |---|---|---|---|---|
-| 1. Arrive | Open Settings from the panel or the toolbar icon | `heading "Ask Queen settings" [level=1]`, then `region "Hugging Face token (optional)"`, `region "Server"`, `region "Custom server (optional)"`, `region "Chrome's on-device AI (optional)"`, `region "Keyboard shortcut"` | The page title, then the heading. The regions appear in the Landmarks rotor. | Start of the page |
+| 1. Arrive | Open Settings from the panel or the toolbar icon | `heading "Ask Queen settings" [level=1]`, then `region "Hugging Face token (optional)"`, `region "Server"`, `region "Custom server (optional)"`, `region "Chrome's on-device AI (optional)"`, `region "Saved answers"`, `region "Keyboard shortcut"` | The page title, then the heading. The regions appear in the Landmarks rotor. | Start of the page |
 | 2. Token field | Tab to it | `textbox "New token"` (a password field), described by the token warning and by the error region | "New token, secure edit text", then the warning after a pause | In the field |
 | 3. Show what I'm typing | Tab on | `checkbox "Show what I'm typing"` | "Show what I'm typing, unchecked, checkbox" | On the checkbox |
 | 4. Save with nothing or a malformed token | Press Save token | `alert: Paste a token first.` or `alert: That doesn't look like a Hugging Face token. …` | The message at once | Back in the token field |
@@ -77,8 +82,9 @@ named by their level-2 headings.
 | 12. Chrome's on-device AI | Read the region | A paragraph saying what it does, then the state as a paragraph: "Ready on this device.", "Not downloaded yet.", "Chrome is downloading the model.", "Not available on this device." or "Not supported by this Chrome.", then a paragraph of detail (the size, or what the model needs). The state is set when the page loads and is not announced. | Each paragraph as you move through it | Unchanged |
 | 13. Download the model | Only when the state is "Not downloaded yet.": press Download | `button "Download"`, described by the detail paragraph (several GB, one time, shared by Chrome). After the press: the state paragraph reads "Chrome is downloading the model.", `progressbar "Download progress"` appears with a percentage beside it, and `status: Download started.` | "Download, button", then the size after a pause. After the press, "Download started." The percentage is not announced as it changes: move to the progress bar to hear it. | On the state paragraph, because the button is gone |
 | 14. The download ends | Wait | `status: Downloaded. Ask Queen uses it from your next question.` and the state becomes "Ready on this device." If Chrome refuses: `alert: Chrome couldn't download the model: …` and the Download button is back. | The status sentence politely, or the alert at once | Unchanged |
+| 15. Saved answers | Read the region, then press Clear saved answers | A paragraph saying answers are kept on this device for up to 30 days, the count as a paragraph ("12 answers are saved on this device."), and `button "Clear saved answers"`. After the press: `status: Cleared 12 saved answers.` and the count reads "No answers are saved on this device." The count is set when the page loads and is not announced. | The status sentence, politely | On the button |
 
-The three `alert` regions and four `status` regions are in the page, empty, from the start, so their first message is
+The three `alert` regions and five `status` regions are in the page, empty, from the start, so their first message is
 announced. The test `Browser options live regions are rendered and empty before their first message, and every
 message state passes axe` checks this in the accessibility tree.
 
@@ -99,8 +105,12 @@ None of these blocks a task, but each is silent where a sighted user sees a chan
   extra meaning that the words don't.
 - **Queen's move in the main line** is highlighted by colour and weight only. The headline already names it.
 - **The download percentage** in Settings changes silently. Only the start and the end are announced.
-- **The answer section** takes focus only when focus was on Cancel. It has no name of its own, so VoiceOver may say
+- **The answer section** takes focus when focus was on Cancel, when the review request is closed, and when the
+  panel is opened on an answer that arrived while it was closed. It has no name of its own, so VoiceOver may say
   little when focus lands there.
+- **Closing the panel mid-question** announces nothing by itself: the launcher's new name, "Ask Queen: Thinking…",
+  is heard only because focus lands on it.
+- **The saved-answer count** in Settings changes silently after a clear. The status sentence carries the news.
 
 ## Owner checklist
 
@@ -110,7 +120,9 @@ what differed, and sign.
 - [ ] The launcher is reachable and is announced as "Ask Queen, button".
 - [ ] Opening it announces a dialog named "Ask Queen", and VO-Right reads the header buttons by name.
 - [ ] The first-use notice reads in order and "Got it" returns you to the dialog.
-- [ ] The ask buttons are announced with their move, for example "Explain 3.Bc4".
+- [ ] The ask buttons are announced with their move, for example "Would Queen play 3.Bc4?".
+- [ ] Closing the panel during the wait lands on "Ask Queen: Thinking…", and "Queen's answer is ready." is announced
+      when the answer arrives. Opening the panel then puts focus on the answer.
 - [ ] Pressing one announces "Queen is thinking…" once. The seconds counter is never read out.
 - [ ] The headline ("Queen plays …" or "Queen agrees with …") is announced when the answer arrives, without moving focus.
 - [ ] The estimate is read as words ("plus 1.51, White is better"), once, and no crown, arrow or cross is spoken.

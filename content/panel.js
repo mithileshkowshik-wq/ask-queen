@@ -16,6 +16,7 @@
 
   const C = globalThis.AQChess;
   const PRIVACY_URL = "https://github.com/mithileshkowshik-wq/ask-queen/blob/main/PRIVACY.md";
+  const LICHESS = "https://lichess.org/analysis/standard/";
   const CSS = `
 :host { all: initial !important; }
 * { box-sizing: border-box; margin: 0; }
@@ -42,6 +43,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .fab:hover { border-color: var(--gold); }
 .fab:focus-visible { box-shadow: 0 0 0 5px var(--ink); } /* keeps the focus ring at 3:1 on any site background */
 .glyph { color: var(--gold); font: 18px/1 "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols2", "DejaVu Sans", sans-serif; }
+/* Closed with an ask in flight, then with its answer waiting: the words carry the state, the pulse and the dot only decorate */
+.fab[data-state="thinking"] .glyph { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.fab[data-state="ready"]::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
 
 .panel {
   bottom: 16px; width: 360px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px);
@@ -63,6 +68,7 @@ h2 { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 15px; fon
 .out[hidden] { display: block !important; height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; } /* kept in the accessibility tree so its live regions exist before they are written to */
 .pre:not(:empty), .live:not(:empty) { margin-bottom: 12px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sr.pin { position: fixed; top: 0; left: 0; pointer-events: none; } /* outside the panel: fixed, so it can't add to the page's scroll area */
 h3 { font: 500 21px/1.25 var(--serif); overflow-wrap: anywhere; }
 .sub { color: var(--dim); font-size: 13px; }
 .disc { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border: 1.5px solid var(--ivory); border-radius: 50%; }
@@ -128,6 +134,10 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
 .full { padding-top: 12px; border-top: 1px solid var(--line); }
 .full .md { margin-top: 8px; font-size: 13.5px; }
 .note { margin-top: -8px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+.rate { display: flex; align-items: flex-start; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12.5px; }
+.rate p { flex: 1; padding-top: 5px; }
+.rate a { color: var(--ivory); text-underline-offset: 3px; }
+.rate a:hover { color: var(--gold); }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) {
@@ -171,6 +181,8 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     : code === "mismatch" ? ["Queen analysed a different position", "Its answer was for another position, so it isn't shown.", ...(fromMoves ? ["Work from the pieces", "pieces"] : ["Ask again", "fresh"])]
     : ERRORS[code] || ERRORS.unknown;
 
+  // The launcher's states while the panel is closed: [its text, what its polite status region says]
+  const BADGE = { thinking: ["Thinking…", ""], ready: ["Answer ready", "Queen's answer is ready."], failed: ["Couldn't answer", "Queen couldn't answer."] };
   const STALE = "The board has moved. This answer is for the earlier position.";
   const flip = (s) => (s === "w" ? "b" : "w");
   const h = (tag, props = {}, ...kids) => {
@@ -239,7 +251,9 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   // --- shell ---
   host.setAttribute("data-testid", "aq-host");
   const root = host.attachShadow({ mode: "open" });
-  const fab = h("button", { tid: "aq-launcher", className: "fab", hidden: true, onclick: openPanel }, deco("glyph", "♛︎"), "Ask Queen");
+  const fabText = h("span", { textContent: "Ask Queen" });
+  const fab = h("button", { tid: "aq-launcher", className: "fab", hidden: true, onclick: openPanel }, deco("glyph", "♛︎"), fabText);
+  const fabLive = h("div", { tid: "aq-launcher-live", className: "sr pin", role: "status" }); // says when an answer arrives while the panel is closed
   const askBox = h("section", { tid: "aq-ask", className: "ask" });
   // Live regions are persistent and start empty: text written into a region that already exists is announced.
   const statusBox = h("div", { tid: "aq-status", className: "live", role: "status" }); // thinking text, result headline
@@ -262,7 +276,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     sheet.replaceSync(CSS);
     root.adoptedStyleSheets = [sheet];
   } catch { root.append(h("style", { textContent: CSS })); }
-  root.append(fab, panel);
+  root.append(fab, fabLive, panel);
   document.documentElement.append(host);
 
   // --- state ---
@@ -271,8 +285,9 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   let useBoard = false; // the user chose to work from the pieces after a failed move-list ask
   let note = "";        // why the last click sent nothing
   let gateText = "";    // the gate message, for the hidden status region
-  let prefs = null;     // { firstUseSeen, dock }, kept by the background
+  let prefs = null;     // { firstUseSeen, dock, askRating }, kept by the background
   let shown = null;     // the result or error on screen: { ctx, error } or { ctx, banner, reask, lock }
+  let unseen = false;   // that result or error arrived while the panel was closed
   let prevFocus = null, path = location.pathname;
   let reqId = 0, port = null, timer = null, retryTimer = null, asking = null; // asking: the ctx of the ask in flight
 
@@ -280,6 +295,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   const bg = async (msg) => { try { return await chrome.runtime.sendMessage(msg); } catch { return null; } };
   const read = () => { try { return AQ.readPosition(); } catch { return null; } };
   const key = (p) => (p ? p.snapshotKey || JSON.stringify(p) : "");
+  const left = () => location.pathname !== path && ((path = location.pathname), true); // the page was navigated since the last look
   const focusable = (el) => !!el && el !== document.body && el.isConnected && !el.disabled && !el.closest("[inert]") && el.getClientRects().length > 0;
 
   async function loadPrefs() {
@@ -328,6 +344,12 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     let g = null;
     try { g = AQ.gate(); } catch {}
     const open = !!g && g.hasBoard === true && g.gate === null; // anything else fails closed
+    // Closed, with an ask in flight or an answer kept: a page that is no longer allowed drops both, as the open panel
+    // does. Leaving the page aborts the ask, and the launcher stops saying that an answer is ready.
+    if (panel.hidden && (port || shown)) {
+      if (!open) cancel();
+      else if (left()) { if (port) cancel(); unseen = false; badge(); }
+    }
     if (!open || href !== location.href) unconfirm();
     href = location.href;
     if (open && !confirmed && tries < 6 && --wait <= 0) {
@@ -362,7 +384,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     }, Math.max(100, 250 - (Date.now() - lastRead)));
   }
   function sync(p = read(), why = "") {
-    if (location.pathname !== path) { path = location.pathname; if (port) cancel(); } // navigation aborts the ask
+    if (left() && port) cancel(); // navigation aborts the ask
     const moved = key(p) !== key(pos);
     if (!moved && !why) return;
     if (moved) { side = p?.board?.side ?? null; useBoard = false; if (shown?.error) cancel(); } // an error about a position that is gone
@@ -388,26 +410,42 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   watch();
   showLauncher();
 
+  // The launcher while the panel is closed. An ask in flight shows as thinking, then an answer or error that arrived
+  // meanwhile is flagged until the panel is opened. Nothing is written unless the state changes.
+  function badge() {
+    const state = !panel.hidden ? "" : port ? "thinking" : !unseen ? "" : outBox.dataset.state === "error" ? "failed" : "ready";
+    if ((fab.dataset.state || "") === state) return;
+    const [label, said] = BADGE[state] || ["Ask Queen", ""];
+    fab.dataset.state = state;
+    fabText.textContent = label;
+    if (state) fab.setAttribute("aria-label", `Ask Queen: ${label}`); else fab.removeAttribute("aria-label");
+    fabLive.textContent = said;
+  }
+
   async function openPanel() {
     fab.hidden = opening = true;
     try { await loadPrefs(); } finally { opening = false; } // every time: the shortcut may have been bound since the page loaded
+    if (left() && port) cancel(); // navigated while closed, before a launcher tick saw it
+    const news = unseen; // an answer or error that arrived while the panel was closed: focus goes to it
+    unseen = false;
     pos = read();
     side = pos?.board?.side ?? null;
     useBoard = reading = false;
     note = "";
     moving = 0;
     panel.hidden = false;
+    badge();
     watch();
     render();
-    panel.focus();
+    (news && !outBox.hidden ? outBox : panel).focus();
     watcher.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   }
   async function closePanel() {
     if (panel.hidden) return;
     watcher.disconnect();
-    if (port) cancel(); // closing aborts an ask in flight; a finished answer stays for next time
     root.activeElement?.blur();
     panel.hidden = true;
+    badge(); // an ask in flight keeps running, and the launcher says so; a finished answer stays for next time
     countdown(); // stops a retry countdown: nothing is written while the panel is closed
     watch();
     unconfirm(); // the page may have changed while the panel was open
@@ -440,6 +478,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
         h("h3", { textContent: "Before your first question" }),
         h("p", { tid: "aq-notice", textContent: "Ask Queen sends the position and the moves that led to it to free community servers on Hugging Face: boneyland/queen-pawn-8, with hugging-apps/queen-pawn-8 as the backup. They aren't run by Chess.com, Lichess, Princeton, Hugging Face or this extension's author, and the people who run them can see what is sent." }),
         h("p", { textContent: "Nothing else leaves your browser: no username, game link, clock or chat. If you add a Hugging Face token in Settings, it goes to those servers too." }),
+        h("p", { textContent: "Answers are kept on this device for up to 30 days, so a repeat question opens at once. You can clear them in Settings." }),
         h("a", { tid: "aq-privacy-link", className: "link", href: PRIVACY_URL, target: "_blank", rel: "noopener noreferrer", textContent: "Privacy policy (opens in a new tab)" }),
         row(h("button", { tid: "aq-notice-ok", className: "btn primary", textContent: "Got it", onclick: () => { savePrefs({ firstUseSeen: true }); render(); panel.focus(); } })));
     }
@@ -472,7 +511,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       const before = mode === "explain" ? m.slice(0, -1) : m, played = mode === "explain" ? m[n - 1] : null;
       const lastLabel = n && C.moveLabel(m[n - 1], fen, n - 1);
       return {
-        label: played ? `Explain ${lastLabel}` : `Best move for ${NAME[toMove]}`,
+        label: played ? `Would Queen play ${lastLabel}?` : `Queen's move for ${NAME[toMove]}`,
         msg: { mode, fen, moves: before.join(" "), played, snapshot: snap(b, toMove, b.fen6) },
         ctx: { mode, played, fromMoves: true, who: played ? flip(toMove) : toMove, lab: (san) => C.moveLabel(san, fen, before.length),
           what: played ? `Position before ${lastLabel}` : n ? `Position after ${lastLabel}` : startName() },
@@ -481,7 +520,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     if (mode !== "best" || !side) return null;
     const fen = boardFen(b, side);
     return {
-      label: `Best move for ${NAME[side]}`,
+      label: `Queen's move for ${NAME[side]}`,
       msg: { mode, fen, moves: "", played: null, snapshot: snap(b, side, fen) },
       // A scanned board has placeholder clocks ("0 1"), so its headline move is shown without an invented move number.
       ctx: { mode, played: null, fromMoves: false, who: side, bare: !b.fen6, lab: (san) => (b.fen6 ? C.moveLabel(san, fen, 0) : san), what: b.fen6 ? "Position on the board" : "Position on the board (move numbers unknown)" },
@@ -504,7 +543,9 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       if (n) {
         state = best ? "move" : "mate";
         head(C.moveLabel(m[n - 1], pos.root.fen, n - 1), `${NAME[flip(toMove)]} played this.${best ? ` ${NAME[toMove]} is to move.` : ""}`, flip(toMove));
-        kids.push(row(btn(explain, "aq-explain", true), btn(best, "aq-best")));
+        kids.push(row(btn(explain, "aq-explain", true), btn(best, "aq-best")),
+          // Said before the wait: what an answer can and can't be.
+          h("p", { tid: "aq-expect", className: "sub", textContent: `Queen always explains its own move. It comments on ${C.stripSan(m[n - 1])} only if it considered it.` }));
         if (!best) kids.push(h("p", { tid: "aq-game-over", textContent: "The game is over here: it is checkmate, so there is no next move to find." }));
       } else {
         state = "start";
@@ -517,7 +558,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       head("Position on the board");
       kids.push(pos.crossCheck?.ok === false
         ? h("p", { tid: "aq-disagree", className: "caveat", textContent: "The move list and the board disagree, so Queen will work from the pieces." })
-        : h("p", { className: "sub", textContent: useBoard ? "Queen will work from the pieces, not the move list." : "The move list can't be used here, so Queen works from the pieces and offers only Best move." }));
+        : h("p", { className: "sub", textContent: useBoard ? "Queen will work from the pieces, not the move list." : "The move list can't be used here, so Queen works from the pieces and can only give its move for this position." }));
       if (b.side) kids.push(h("p", { tid: "aq-side" }, disc(side), `${NAME[side]} to move `,
         h("span", { className: "sub", textContent: `(${side === b.side ? SOURCE[b.sideSource] || "detected" : "your choice"}) ` }),
         h("button", { tid: "aq-side-switch", className: "link", textContent: `Switch to ${NAME[flip(side)]}`, onclick: pick(flip(side)) })));
@@ -527,7 +568,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
           h("button", { tid: `aq-side-${NAME[s].toLowerCase()}`, className: side === s ? "btn on" : "btn", "aria-pressed": String(side === s), onclick: pick(s) },
             side === s && deco("", "✓ "), `${NAME[s]} to move`))));
       }
-      kids.push(row(btn(best, "aq-best", true) || h("button", { tid: "aq-best", className: "btn primary", textContent: "Best move", disabled: true })),
+      kids.push(row(btn(best, "aq-best", true) || h("button", { tid: "aq-best", className: "btn primary", textContent: "Queen's move", disabled: true })),
         (b.castleGuessed || guessedEp) && h("p", { tid: "aq-guesses", className: "sub", textContent: [
           b.castleGuessed && "Castling rights are a guess from where the kings and rooks stand.",
           guessedEp && `En passant on ${b.ep} is assumed from the last move.`].filter(Boolean).join(" ") }));
@@ -553,6 +594,8 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     fill(post, after);
     outBox.hidden = false;
     if (focus) outBox.focus();
+    unseen = panel.hidden && state !== "thinking";
+    badge();
   }
   function stop() {
     clearInterval(timer);
@@ -563,10 +606,12 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     reqId++;
     stop();
     shown = cool = null;
+    unseen = false;
     clearTimeout(retryTimer);
     if (outBox.contains(root.activeElement)) panel.focus();
     outBox.hidden = true;
     for (const el of [pre, statusBox, timerSlot, alertBox, post]) el.replaceChildren();
+    badge();
   }
 
   // Click time: read the page again. If it no longer matches what the button was labelled from, show the new
@@ -606,9 +651,9 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     // Queen has answered, and the card's short sentences are being written on this device, with Chrome's built-in
     // model or plain rules: by the worker (its "tidying" status), or by AQ.tidy() (content/format.js), which never
     // rejects, resolves within 6 s and returns a result that already has a card unchanged. The answer is then shown
-    // once and its text is never swapped. Until then the ask is still in flight, so Cancel, closing the panel and
-    // leaving the position all drop it. The status changes only when this takes over a quarter of a second, which
-    // the rules alone never do.
+    // once and its text is never swapped. Until then the ask is still in flight, so Cancel, another ask and leaving
+    // the page all drop it, while closing the panel does not. The status changes only when this takes over a quarter
+    // of a second, which the rules alone never do.
     let answered = false, slow = 0;
     const tidying = () => { slow ||= setTimeout(() => { if (id === reqId && port) { lead.textContent = "Queen has answered."; wait("tidying", "Shortening it on this device."); } }, 250); };
     const tidy = async (r) => {
@@ -724,6 +769,23 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   // A move number in front of a move ("4.Nxe5", "4...Nxf3+"), never a decimal such as "1.51".
   const unnumbered = (s) => s.replace(/\b\d{1,3}\.(?:\.\.)?\s*(?=[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|O-O)/g, "");
 
+  // One request for a review, under a good answer, once the background says it is time (getPrefs.askRating). The link
+  // and the × both end it for good. Nothing is offered in return.
+  function rating() {
+    const seen = () => {
+      savePrefs({ askRating: false, ratingSeen: true });
+      const focus = box.contains(root.activeElement);
+      box.hidden = true;
+      if (focus) outBox.focus({ preventScroll: true });
+    };
+    const box = h("div", { tid: "aq-rate", className: "rate" },
+      h("p", {}, "Finding this useful? A review helps other players find Ask Queen. ",
+        h("a", { tid: "aq-rate-link", href: `https://chromewebstore.google.com/detail/${chrome.runtime.id}/reviews`, target: "_blank", rel: "noopener noreferrer",
+          textContent: "Review it on the Chrome Web Store (opens in a new tab)", onclick: seen })),
+      h("button", { tid: "aq-rate-dismiss", className: "icon", "aria-label": "Don't ask again", onclick: seen }, deco("", "×")));
+    return box;
+  }
+
   function showResult(r, ctx) { // a reply the panel can't render becomes a named error, never a broken panel
     try { renderResult(r, ctx); } catch (e) { showError({ code: "bad_response", detail: `The reply could not be shown: ${e?.message || e}` }, ctx); }
   }
@@ -744,8 +806,9 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     const plain = (s) => text(ctx.bare && !counted ? unnumbered(s) : s);
     const card = cardOf(r, best, played), est = best ? estimateOf(r) : null, sentence = str(r.evaluationText);
     const rated = card?.played; // Explain, and Queen prefers another move: Queen's note on the played move comes first
+    // With Queen's note on the played move there is nothing to add: the note is the first thing in the card.
     const verdict = best && played && (agree ? !card && "This is its explanation."
-      : `This explains ${C.stripSan(best)}. ${rated ? `Queen's note on ${C.stripSan(played)} comes first.` : `Queen can't judge ${C.stripSan(played)} directly.`}`);
+      : !rated && `This explains ${C.stripSan(best)}. Queen can't judge ${C.stripSan(played)} directly.`);
     const section = (tid, title, ...kids) => h("section", { tid }, h("h4", { textContent: title }), ...kids);
     const tag = (o) => o.tag && h("span", { className: `tag ${TAGS[o.tag]}`.trim(), textContent: o.tag });
     const reason = (o) => o.reason && h("p", {}, plain(o.reason));
@@ -755,6 +818,10 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       setTimeout(() => { copy.textContent = "Copy FEN"; }, 1500);
     } });
     const redo = h("button", { tid: "aq-ask-again", className: "btn", textContent: "Ask again", onclick: () => again(ctx, { fresh: true }) });
+    // A plain link, so nothing is sent unless it is clicked: lichess then gets the analysed position in the address.
+    // The FEN is the server's, so it becomes part of an address only when it is strictly a FEN.
+    const engine = C.parseFen(r.fen) && h("a", { tid: "aq-lichess", className: "link", href: LICHESS + r.fen.replace(/ /g, "_"),
+      target: "_blank", rel: "noopener noreferrer", textContent: "Check with an engine on lichess (opens in a new tab)" });
     const reask = h("button", { tid: "aq-stale-reask", className: "btn" });
     const banner = h("div", { tid: "aq-stale", className: "caveat", hidden: true }, h("p", { textContent: STALE }), row(reask));
 
@@ -786,7 +853,9 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
             sentence && h("div", { className: "md" }, h("h4", { textContent: "Evaluation" }), h("p", { tid: "aq-eval", textContent: sentence }))),
           card && h("p", { tid: "aq-by", className: "note", textContent: OWN + BY[card.source] })),
         row(copy, redo),
-        h("p", { tid: "aq-result-footer", className: "raw", textContent: `Answered by ${SERVER[r.server] || "Queen's server"} in ${Math.round(r.seconds) || 0} s${r.cached ? " · cached" : ""}` })],
+        engine,
+        h("p", { tid: "aq-result-footer", className: "raw", textContent: `Answered by ${SERVER[r.server] || "Queen's server"} in ${Math.round(r.seconds) || 0} s${r.cached ? " · saved answer" : ""}` }),
+        prefs?.askRating === true && best && !r.truncated && rating()],
     });
     shown = { ctx, banner, reask, lock: [redo, other].filter(Boolean) };
     body.scrollTop = 0;

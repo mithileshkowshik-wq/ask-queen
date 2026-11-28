@@ -3,6 +3,34 @@
 All notable changes to Ask Queen. Versions follow [semantic versioning](https://semver.org/), and the version here
 matches `manifest.json` and the name of the packaged zip.
 
+## 1.0.1 (2026-11-28)
+
+### Added
+
+- **Check with an engine on lichess.** Every answer has a link that opens the position Queen analysed on lichess's
+  analysis board, in a new tab. It is an ordinary link: nothing goes to lichess unless you click it, and it needs no
+  new permission.
+- **Saved answers.** Answers are kept on your device for up to 30 days, about 200 at most, so a repeat question opens
+  at once and doesn't use the free servers. Such an answer is marked "saved answer". Settings shows how many are
+  kept and has **Clear saved answers**. Changing the token or server settings clears them too.
+- **A one-time review request.** After a few answers, one small line under an answer asks for a review on the Chrome
+  Web Store. The link or its × ends it for good. Nothing is offered for a review.
+
+### Changed
+
+- **The ask buttons say what Queen can answer.** "Explain 14...Nf6" is now "Would Queen play 14...Nf6?", and "Best
+  move for White" is now "Queen's move for White". A line under them says, before the wait, that Queen always
+  explains its own move and comments on yours only if it considered it.
+- **One line less on a disagreement.** When Queen prefers another move and has a note on the move played, the note
+  now follows the headline directly. "This explains Bd7. Queen can't judge Nf6 directly." still appears when Queen
+  has nothing on the move played.
+- **Closing the panel no longer stops the question.** The Ask Queen button says "Thinking…" and then "Answer ready",
+  to screen readers too, and opening the panel shows the answer. Cancel, a different question, leaving the page and
+  reaching a page where Ask Queen is off still stop it.
+- **Answers are stored, not only remembered.** 1.0.0 kept recent answers in memory for 15 minutes and never wrote
+  them to disk. They are now in the browser's local storage for up to 30 days. The privacy policy and the first-use
+  notice say so.
+
 ## 1.0.0 (2026-11-19)
 
 First version prepared for the Chrome Web Store.

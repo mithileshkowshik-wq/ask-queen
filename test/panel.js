@@ -8,18 +8,20 @@ const settle = () => new Promise(setImmediate);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bodyOf = (id) => F.SITES[id].html.match(/<body>([\s\S]*)<\/body>/)[1];
 
-async function panelFixture(id, { firstUseSeen = true, mutate = (source) => source, prefsDelay = 0, workerFormats } = {}) {
+async function panelFixture(id, { firstUseSeen = true, mutate = (source) => source, prefsDelay = 0, workerFormats, askRating } = {}) {
   const s = fixtureDoc(id);
   const { w } = s;
-  const calls = [], events = {};
+  const calls = [], events = {}, sets = [];
   const prefs = { firstUseSeen, dock: "right", ...(workerFormats !== undefined && { workerFormats }) };
+  // A stand-in for the background's getPrefs: askRating stays true until setPrefs has said ratingSeen.
+  const answer = () => ({ ...prefs, ...(askRating !== undefined && { askRating: askRating && prefs.ratingSeen !== true }) });
   let disconnected = 0;
   Object.defineProperty(w.document, "hidden", { value: false, configurable: true });
   w.chrome = { runtime: {
     id: "test-extension",
     sendMessage: async (m) => {
-      if (m.type === "getPrefs") return prefsDelay ? new Promise((resolve) => setTimeout(() => resolve({ ...prefs }), prefsDelay)) : { ...prefs };
-      if (m.type === "setPrefs") Object.assign(prefs, m.prefs);
+      if (m.type === "getPrefs") return prefsDelay ? new Promise((resolve) => setTimeout(() => resolve(answer()), prefsDelay)) : answer();
+      if (m.type === "setPrefs") { sets.push(JSON.parse(JSON.stringify(m.prefs))); Object.assign(prefs, m.prefs); }
       if (m.type === "guard") return bg.guardFields(m.result, null); // the worker's token guard for AQ.tidy
     },
     connect: ({ name }) => {
@@ -39,7 +41,7 @@ async function panelFixture(id, { firstUseSeen = true, mutate = (source) => sour
     assert(el && !el.hidden && !el.disabled, name + " is actionable");
     el.click();
   };
-  return { ...s, calls, prefs, element, click, events, root: rootFor(w.document),
+  return { ...s, calls, prefs, sets, element, click, events, root: rootFor(w.document),
     // The answer is shown after AQ.tidy() resolves, so a reply waits for the panel to leave its waiting states.
     async reply(m) {
       events.message(m);
@@ -111,8 +113,8 @@ function runPanelTests(test) {
             s.click("side-" + e.choose.toLowerCase());
           }
           const type = e.explain ? "explain" : "best";
-          assert.match(s.element(type).textContent, e.explain ? /^Explain / : /^Best move for (White|Black)$/);
-          if (e.explain) assert.equal(s.element("explain").textContent, "Explain " + e.explain);
+          assert.match(s.element(type).textContent, e.explain ? /^Would Queen play .+\?$/ : /^Queen's move for (White|Black)$/);
+          if (e.explain) assert.equal(s.element("explain").textContent, `Would Queen play ${e.explain}?`);
           s.click(type);
           assert.equal(s.calls.length, 1);
           assert.equal(s.calls[0].fen, e.fen);
@@ -234,11 +236,11 @@ function runPanelTests(test) {
     const s = await panelFixture("lichess-sibling-nf3");
     try {
       await s.open();
-      assert.equal(s.element("explain").textContent, "Explain 2.Nf3");
+      assert.equal(s.element("explain").textContent, "Would Queen play 2.Nf3?");
       s.click("explain");
       s.w.document.body.innerHTML = F.SITES["lichess-sibling-bc4"].html.match(/<body>([\s\S]*)<\/body>/)[1];
       await new Promise((resolve) => setTimeout(resolve, 400));
-      assert.equal(s.element("explain").textContent, "Explain 2.Bc4");
+      assert.equal(s.element("explain").textContent, "Would Queen play 2.Bc4?");
       s.click("explain");
       assert.equal(s.disconnected, 1);
       assert.deepEqual(s.calls.map((c) => c.played), ["Nf3", "Bc4"]);
@@ -263,7 +265,7 @@ function runPanelTests(test) {
       show("lichess-start"); // the pieces land on a new position
       await sleep(300);
       assert.deepEqual(state(), { reading: false, stale: true, reask: true, again: false });
-      assert.equal(s.element("stale-reask").textContent, "Best move for White");
+      assert.equal(s.element("stale-reask").textContent, "Queen's move for White");
       s.click("stale-reask");
       await s.reply({ result: { ...result, fen: F.START, best: { san: "e4", uci: "e2e4", source: "structured" } } });
       assert.deepEqual(state(), { reading: false, stale: false, reask: false, again: true });
@@ -571,11 +573,11 @@ function runPanelTests(test) {
       assert.deepEqual(texts(s.element("others"), "li"), ["3.Bb5 Also goodPins the knight.", "3.d4 "], "a move with nothing said about it is listed bare");
     } finally { await s.close(); }
   });
-  test("Card, Explain and Queen prefers another move: Queen's note on the played move comes first and leaves Other moves", async () => {
+  test("Card, Explain and Queen prefers another move: Queen's note on the played move comes first, with no sub-line, and leaves Other moves", async () => {
     const s = await carded("lichess-analysis", "explain", { ...before, best: { san: "Bb5", uci: "f1b5", source: "structured" } }, EXPLAIN);
     try {
       assert.equal(s.element("headline").textContent, "3.Bc4 was played. Queen prefers 3.Bb5.");
-      assert.equal(s.element("verdict").textContent, "This explains Bb5. Queen's note on Bc4 comes first.");
+      assert.equal(s.element("verdict"), null, "the note itself follows, so no line announces it");
       assert.deepEqual(parts(s), ["played", "estimate", "why", "main-line", "others", "full", "by"]);
       assert.equal(s.element("played").querySelector("h4").textContent, "Queen on 3.Bc4");
       assert.deepEqual([...s.element("played").querySelectorAll(".tag")].map((t) => [t.textContent, t.className]), [["Also good", "tag good"]]);
@@ -800,7 +802,7 @@ function runPanelTests(test) {
       await sleep(350);
       assert(s.element("out").hidden, "a late formatter result is not shown");
       assert.equal(s.element("headline"), null);
-      // Closing the panel while tidying drops it too.
+      // Closing the panel while tidying keeps it: the answer is there when the panel is opened again.
       s.click("best");
       s.events.message({ result: base });
       await sleep(20);
@@ -808,8 +810,10 @@ function runPanelTests(test) {
       await settle();
       release();
       await sleep(50);
+      assert.equal(s.element("launcher").dataset.state, "ready");
       await s.open();
-      assert(s.element("out").hidden, "nothing was rendered while the panel was closed");
+      assert.equal(s.element("headline").textContent, "Queen plays 4.Nxe5");
+      assert.deepEqual(texts(s.element("why"), "li"), BEST.card.why);
     } finally { await s.close(); }
   });
   test("Warm-up: an ask starts this window's model (AQ.warm) unless getPrefs says the worker writes the card", async () => {
@@ -871,6 +875,250 @@ function runPanelTests(test) {
       s.click("stale-reask");
       assert.equal(s.calls.length, 2);
     } finally { await s.close(); }
+  });
+
+  // --- 1.0.1: honest ask labels, the lichess link, asks that outlive the panel, the review request ---
+  const launcher = (s) => {
+    const el = s.element("launcher");
+    return { hidden: el.hidden, state: el.dataset.state || "", text: el.lastChild.textContent, name: el.getAttribute("aria-label"), said: s.element("launcher-live").textContent };
+  };
+  const idle = { hidden: false, state: "", text: "Ask Queen", name: null, said: "" };
+  const tick = () => sleep(1250); // one launcher tick
+  const go = (s, id) => { s.w.history.pushState({}, "", F.SITES[id].url); s.w.document.body.innerHTML = bodyOf(id); };
+
+  test("Ask labels promise only what Queen can answer, and say so before the wait", async () => {
+    const s = await panelFixture("lichess-analysis");
+    try {
+      await s.open();
+      assert.deepEqual([...s.element("ask").querySelectorAll(".row .btn")].map((b) => b.textContent), ["Would Queen play 3.Bc4?", "Queen's move for Black"]);
+      assert.equal(s.element("expect").textContent, "Queen always explains its own move. It comments on Bc4 only if it considered it.");
+      assert(s.element("explain").compareDocumentPosition(s.element("expect")) & 4, "the line follows the buttons");
+      // The words that promised a verdict, or an engine's best move, are in no string the panel shows.
+      assert.doesNotMatch(source().replace(/\/\/.*$/gm, ""), /Explain \$\{|Best move|comes first/);
+    } finally { await s.close(); }
+    // Nothing was played yet: one ask, and nothing to compare with.
+    const start = await panelFixture("lichess-start");
+    try {
+      await start.open();
+      assert.equal(start.element("best").textContent, "Queen's move for White");
+      assert.equal(start.element("explain"), null);
+      assert.equal(start.element("expect"), null);
+    } finally { await start.close(); }
+    const unknown = await panelFixture("lichess-board-unknown");
+    try {
+      await unknown.open();
+      assert.deepEqual([unknown.element("best").textContent, unknown.element("best").disabled], ["Queen's move", true]);
+      assert.match(unknown.element("ask").textContent, /can only give its move for this position/);
+    } finally { await unknown.close(); }
+  });
+  test("Result links to lichess analysis for the position Queen analysed, and only for a strict FEN", async () => {
+    const link = async (ask, r) => {
+      const s = await panelFixture("lichess-analysis");
+      try {
+        await s.open();
+        s.click(ask);
+        await s.reply({ result: r });
+        assert.equal(s.element("out").dataset.state, "result");
+        const a = s.element("lichess"), ids = [...s.element("out").querySelectorAll("[data-testid]")].map((el) => el.dataset.testid);
+        if (a) assert(ids.indexOf("aq-ask-again") < ids.indexOf("aq-lichess") && ids.indexOf("aq-lichess") < ids.indexOf("aq-result-footer"), "with Copy FEN and Ask again");
+        return a && [a.localName, a.getAttribute("href"), a.target, a.rel, a.textContent];
+      } finally { await s.close(); }
+    };
+    const to = (fen) => ["a", "https://lichess.org/analysis/standard/" + fen.replace(/ /g, "_"), "_blank", "noopener noreferrer", "Check with an engine on lichess (opens in a new tab)"];
+    assert.deepEqual(await link("best", result), to(F.ITALIAN));
+    assert.equal(to(F.ITALIAN)[1], "https://lichess.org/analysis/standard/r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R_b_KQkq_-_3_3");
+    // Explain: the position before the move that was played.
+    assert.deepEqual(await link("explain", { ...result, fen: F.NC6, best: { san: "Bb5", uci: "f1b5", source: "structured" } }), to(F.NC6));
+    // No clear move still has a position to check.
+    assert.deepEqual(await link("best", { ...result, best: null }), to(F.ITALIAN));
+    // Anything that is not strictly a FEN never becomes part of an address.
+    for (const fen of [F.ITALIAN + "?next=//evil.example", F.ITALIAN + "#<script>", "../../login", "javascript:alert(1)", F.ITALIAN + " ", "", null, 7])
+      assert.equal(await link("best", { ...result, fen }), null, String(fen));
+    const manifest = JSON.parse(read("manifest.json"));
+    assert.deepEqual([manifest.permissions, manifest.host_permissions.some((h) => /lichess|chromewebstore/.test(h))], [["storage"], false], "a link needs no permission");
+  });
+  test("Closing the panel keeps the ask running: the launcher says Thinking…, then Answer ready, and reopening shows the answer", async () => {
+    const s = await panelFixture("lichess-analysis");
+    try {
+      assert.deepEqual(launcher(s), idle);
+      assert.equal(s.element("launcher-live").getAttribute("role"), "status", "a polite region that exists before it is written to");
+      assert.equal(s.element("panel").contains(s.element("launcher-live")), false, "outside the hidden panel");
+      await s.open();
+      s.click("best");
+      s.click("close");
+      await settle();
+      assert.equal(s.disconnected, 0, "the port stays open");
+      assert.deepEqual(launcher(s), { hidden: false, state: "thinking", text: "Thinking…", name: "Ask Queen: Thinking…", said: "" });
+      await tick();
+      assert.equal(s.disconnected, 0, "a launcher tick on the same page leaves it alone");
+      await s.reply({ result });
+      assert.deepEqual(launcher(s), { hidden: false, state: "ready", text: "Answer ready", name: "Ask Queen: Answer ready", said: "Queen's answer is ready." });
+      assert.equal(s.calls.length, 1);
+      await s.open();
+      assert(s.element("launcher").hidden);
+      assert.deepEqual({ ...launcher(s), hidden: false }, idle, "the launcher is plain again once the answer is seen");
+      assert.equal(s.element("headline").textContent, "Queen plays 3...Be7");
+      assert.equal(s.root.activeElement, s.element("out"), "focus goes to the answer");
+      assert(s.element("stale").hidden);
+      // Seen: closing again leaves a plain launcher, and the answer stays for next time.
+      s.click("close");
+      await settle();
+      assert.deepEqual(launcher(s), idle);
+      await s.open();
+      assert.equal(s.element("headline").textContent, "Queen plays 3...Be7");
+      assert.equal(s.root.activeElement, s.element("panel"));
+      // Reopened mid-ask: the thinking view is still there, with Cancel, and the same ask is not sent twice.
+      s.click("ask-again");
+      s.click("close");
+      await settle();
+      await s.open();
+      assert.equal(s.element("out").dataset.state, "thinking");
+      s.click("best");
+      assert.equal(s.calls.length, 2);
+      s.click("cancel");
+      assert.equal(s.disconnected, 2, "Cancel still aborts (and the first port was closed when its answer came)");
+      s.click("close");
+      await settle();
+      assert.deepEqual(launcher(s), idle);
+    } finally { await s.close(); }
+  });
+  test("An error that arrives while the panel is closed shows on the launcher, and a board that moved meanwhile marks the answer stale", async () => {
+    const s = await panelFixture("lichess-analysis");
+    try {
+      await s.open();
+      s.click("best");
+      s.click("close");
+      await settle();
+      await s.reply({ error: { code: "timeout" } });
+      assert.deepEqual(launcher(s), { hidden: false, state: "failed", text: "Couldn't answer", name: "Ask Queen: Couldn't answer", said: "Queen couldn't answer." });
+      await s.open();
+      assert.equal(s.element("out").dataset.code, "timeout");
+      assert.match(s.element("error").textContent, /Queen took too long/);
+      // Stepping to another move on the same page does not abort the ask. The answer is for the earlier position.
+      s.click("error-action");
+      s.click("close");
+      await settle();
+      const before = s.disconnected;
+      s.w.document.body.innerHTML = bodyOf("lichess-start");
+      await tick();
+      assert.equal(s.disconnected, before, "the ask is still in flight");
+      await s.reply({ result });
+      assert.equal(launcher(s).state, "ready");
+      await s.open();
+      assert(!s.element("stale").hidden);
+      assert.equal(s.element("stale-reask").textContent, "Queen's move for White");
+    } finally { await s.close(); }
+  });
+  test("While the panel is closed, leaving the page aborts the ask and a page that is not allowed drops ask and answer", async () => {
+    // Navigation with the ask in flight.
+    let s = await panelFixture("lichess-analysis");
+    try {
+      await s.open();
+      s.click("best");
+      s.click("close");
+      await settle();
+      go(s, "lichess-finished");
+      await tick();
+      assert.equal(s.disconnected, 1);
+      assert.deepEqual(launcher(s), idle);
+      await s.open();
+      assert(s.element("out").hidden);
+      // An ask made on the new page is not taken for one from the old page.
+      s.click("explain");
+      s.w.document.body.append(s.w.document.createElement("i"));
+      await sleep(350);
+      assert.equal(s.disconnected, 1);
+      assert.equal(s.element("out").dataset.state, "thinking");
+    } finally { await s.close(); }
+    // Navigation with an answer waiting: the launcher stops announcing it, and the answer is kept, marked stale.
+    s = await panelFixture("lichess-analysis");
+    try {
+      await s.open();
+      s.click("best");
+      s.click("close");
+      await settle();
+      await s.reply({ result });
+      assert.equal(launcher(s).state, "ready");
+      go(s, "lichess-study");
+      await tick();
+      assert.deepEqual(launcher(s), idle);
+      await s.open();
+      assert.equal(s.element("headline").textContent, "Queen plays 3...Be7");
+      assert(!s.element("stale").hidden);
+    } finally { await s.close(); }
+    // The fair-play gate, in flight and with an answer.
+    for (const id of ["lichess-in-progress", "lichess-puzzle", "lichess-variant", "lichess-no-board"]) {
+      for (const answered of [false, true]) {
+        s = await panelFixture("lichess-analysis");
+        try {
+          await s.open();
+          s.click("best");
+          s.click("close");
+          await settle();
+          if (answered) await s.reply({ result });
+          const before = s.disconnected;
+          go(s, id);
+          await tick();
+          assert.equal(s.disconnected - before, answered ? 0 : 1, id);
+          assert(s.element("launcher").hidden, id);
+          assert.deepEqual([launcher(s).state, launcher(s).said], ["", ""], id);
+          assert(s.element("out").hidden, id);
+          assert.equal(s.element("headline"), null, id + ": the answer is removed");
+          assert.equal(s.calls.length, 1, id);
+        } finally { await s.close(); }
+      }
+    }
+  });
+  test("Review request: one dismissible line under a good answer when getPrefs says askRating, ended for good by the link or the ×", async () => {
+    const rate = (s) => { const el = s.element("rate"); return !!el && !el.hidden; };
+    const answered = async (options, r = result) => {
+      const s = await panelFixture("lichess-analysis", options);
+      await s.open();
+      s.click("best");
+      await s.reply(r.code ? { error: r } : { result: r });
+      return s;
+    };
+    for (const end of ["rate-dismiss", "rate-link"]) {
+      const s = await answered({ askRating: true });
+      try {
+        assert(rate(s));
+        assert.equal(s.element("out").querySelectorAll('[data-testid="aq-rate"]').length, 1);
+        assert.equal(s.element("rate").previousElementSibling, s.element("result-footer"), "under the answer, last");
+        assert.equal(s.element("rate").nextElementSibling, null);
+        assert.equal(s.element("rate").querySelector("p").textContent,
+          "Finding this useful? A review helps other players find Ask Queen. Review it on the Chrome Web Store (opens in a new tab)");
+        const a = s.element("rate-link");
+        assert.deepEqual([a.getAttribute("href"), a.target, a.rel], ["https://chromewebstore.google.com/detail/test-extension/reviews", "_blank", "noopener noreferrer"]);
+        assert.deepEqual([s.element("rate-dismiss").localName, s.element("rate-dismiss").getAttribute("aria-label")], ["button", "Don't ask again"]);
+        assert.doesNotMatch(s.element("rate").textContent, /free|unlock|reward|in return|5[- ]star|five[- ]star/i, "nothing is offered for a review");
+        assert.deepEqual(s.sets, [], "showing it writes nothing");
+        a.addEventListener("click", (e) => e.preventDefault()); // JSDOM does not open tabs
+        s.element(end).focus();
+        s.click(end);
+        assert(!rate(s), end);
+        assert.equal(s.sets.length, 1);
+        assert.equal(s.sets[0].ratingSeen, true);
+        assert.equal(s.root.activeElement, s.element("out"), "focus stays in the answer");
+        // Never again: not under the next answer, and not after the panel is opened again.
+        s.click("ask-again");
+        await s.reply({ result });
+        assert(!rate(s));
+        s.click("close");
+        await settle();
+        await s.open();
+        s.click("explain");
+        await s.reply({ result: { ...result, fen: F.NC6 } });
+        assert.equal(s.element("out").dataset.state, "result");
+        assert(!rate(s));
+        assert.equal(s.sets.length, 1);
+      } finally { await s.close(); }
+    }
+    // Not shown: before the background says so, under an answer with no clear move or cut off, or under an error.
+    for (const [name, options, r] of [["askRating false", { askRating: false }], ["no askRating", {}], ["no clear move", { askRating: true }, { ...result, best: null }],
+      ["cut off", { askRating: true }, { ...result, truncated: true }], ["an error", { askRating: true }, { code: "timeout" }]]) {
+      const s = await answered(options, r);
+      try { assert(!rate(s), name); } finally { await s.close(); }
+    }
   });
 }
 
