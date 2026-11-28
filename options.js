@@ -177,6 +177,23 @@ $("ai-download").addEventListener("click", () => {
 // The state can change while this page is in the background (a download finishing, a flag being set).
 document.addEventListener("visibilitychange", () => { if (!document.hidden) showAi(); });
 
+// --- saved answers ---
+// The background keeps Queen's answers in this browser's storage. This page only asks it how many there are, and to
+// clear them. The count is read again whenever storage changes, which covers a clear the background does on its own
+// (new token or server settings) and answers saved while this page is open.
+const tell = async (type) => { try { return await chrome.runtime.sendMessage({ type }); } catch { return null; } };
+async function showAnswers() {
+  const n = (await tell("answerCount"))?.count;
+  say("answers-count", !Number.isInteger(n) ? "Couldn't count the saved answers."
+    : n === 1 ? "1 answer is saved on this device." : `${n || "No"} answers are saved on this device.`);
+}
+$("answers-clear").addEventListener("click", async () => {
+  const done = await tell("clearAnswers"), n = done?.cleared;
+  say("answers-status", !done?.ok ? "Couldn't clear the saved answers." : n === 1 ? "Cleared 1 saved answer." : n ? `Cleared ${n} saved answers.` : "There were no saved answers.");
+  showAnswers();
+});
+chrome.storage.onChanged.addListener(showAnswers);
+
 // --- keyboard shortcut ---
 // This page can read the binding the user actually has, which the panel on a chess page cannot.
 chrome.commands?.getAll().then((all) => {
@@ -191,3 +208,4 @@ chrome.commands?.getAll().then((all) => {
 resetConsent();
 render();
 showAi();
+showAnswers();

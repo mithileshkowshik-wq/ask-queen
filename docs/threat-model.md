@@ -57,8 +57,16 @@ or error before posting it to the panel, including when Markdown characters are 
 **Threat: an answer injects script or markup into chess.com or lichess.**
 The panel builds its Markdown subset as DOM nodes: model text enters only through `createTextNode`, and the output can
 contain only `p`, `ul`, `ol`, `li`, `h4`, `strong`, `em` and `code`, with a numeric `li[value]` as the only attribute.
-There are no links or images and there is no HTML-parsing sink in `content/panel.js`. Every other string from the
-server is set with `textContent`. The extension loads no remote code and uses no `eval`.
+Queen's text can make no links or images, and there is no HTML-parsing sink in `content/panel.js`. Every other
+string from the server is set with `textContent`. The extension loads no remote code and uses no `eval`.
+
+**Threat: a reply steers the lichess link somewhere else.**
+The answer's one outbound link is built by the panel: the fixed prefix `https://lichess.org/analysis/standard/` and
+the reply's FEN with its spaces turned into underscores. The FEN is used only when it passes the strict FEN pattern
+in `content/chess.js` (piece letters, digits, slashes, the side, castling letters, a square and two numbers, 100
+characters at most), so it can add a path on lichess.org and nothing else: no other host, no query, no fragment and
+no scheme. Otherwise there is no link. It opens with `rel="noopener noreferrer"`. The review link is the fixed store
+address with the extension's own ID.
 
 **Threat: a malformed or hostile reply breaks the panel or the worker.**
 The background validates the reply's shape and reports anything else as `bad_response`. Streams are capped in size
@@ -85,7 +93,7 @@ and no `web_accessible_resources`.
 
 **Residual risks.**
 - **Page scripts can read and click the panel.** The panel's shadow root is open, and a shadow root is not a security
-  boundary either way. A script in the page can read an answer or click "Explain". It cannot read the token, and a
+  boundary either way. A script in the page can read an answer or click an ask button. It cannot read the token, and a
   click sends only what the user's own click would send.
 - **Site redesigns.** If a site changes its markup, reading fails closed: "Can't read this board", or no launcher.
 
@@ -94,8 +102,9 @@ and no `web_accessible_resources`.
 **Threat: the extension answers during a game in progress, on a puzzle or on a variant.**
 The launcher needs positive evidence of a finished game, Game Review, an analysis board or a study. Anything else,
 including an unrecognised page, shows nothing. A cheap gate decides whether the launcher may show and a full read
-confirms it; the full read runs again when the panel opens and at every click. If a gated page is reached with the
-panel open, the request is aborted and the answer removed. The keyboard shortcut goes through the same gate.
+confirms it; the full read runs again when the panel opens and at every click. If a gated page is reached, the
+request is aborted and the answer removed, with the panel open (the watcher's full read) or closed (the launcher's
+one-second gate check, since a question now outlives a closed panel). The keyboard shortcut goes through the same gate.
 
 **Residual risks.**
 - **Copying the position elsewhere.** Nothing stops a player typing the position into an analysis board, where the
@@ -107,8 +116,8 @@ panel open, the request is aborted and the answer removed. The keyboard shortcut
 
 ## Community servers
 
-One question in flight per browser, a two-second gap between questions, a 15-minute memory of recent answers, and no
-request without a click (the single automatic retry on the backup server is the one exception). There is no
+One question in flight per browser, a two-second gap between questions, answers saved on the device for 30 days so
+a repeat question needs no request, and no request without a click (the single automatic retry on the backup server is the one exception). There is no
 prefetching, polling or health check.
 
 ## Out of scope

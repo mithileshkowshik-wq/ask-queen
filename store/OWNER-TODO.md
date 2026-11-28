@@ -76,3 +76,13 @@ Confirmed by: ____________________ Date: ____________________
 - [ ] If the position-reading code for chess.com changes again before upload, repeat the check on that build and add
       a new signed record. The earlier records stay as they are.
 - [ ] Optional: a live lichess check (analysis board, a study, and a finished game), recorded the same way.
+
+## 8. For 1.0.1
+
+- [ ] Bump `version` in `manifest.json` to 1.0.1 (the changelog section and the privacy policy already say 1.0.1).
+- [ ] Upload the four screenshots again: they were rendered again for the new button names and first-use notice.
+- [ ] Privacy practices tab: paste `store/data-use.md` again. It now covers the lichess link and the answers saved
+      on the device. The answers in its table are unchanged.
+- [ ] Once the item is published, open the review link from a real install
+      (`https://chromewebstore.google.com/detail/<the item's ID>/reviews`). It is built from the installed
+      extension's own ID, so in an unpacked build it leads nowhere.

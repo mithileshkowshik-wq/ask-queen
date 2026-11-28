@@ -6,7 +6,7 @@ process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = "1";
 const { chromium } = require("playwright");
 const { createMock, HOSTS } = require("./mock");
 const { selectors, uiFor } = require("./ui");
-const { SITES, XSS, START, OPENING, RECORDED_FEN, RECORDED_MOVES } = require("./fixtures");
+const { SITES, XSS, START, OPENING, NC6, RECORDED_FEN, RECORDED_MOVES } = require("./fixtures");
 const { CARDS } = require("./panel");
 const { fakeLanguageModel, BONY_REPLY, bony } = require("./format");
 
@@ -167,7 +167,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
       const running = await worker(ctx);
       await running.evaluate(({ sequence, settings }) => chrome.storage.local.set({
         primary: "boneyland", firstUseSeen: true, token: "", tokenFor: [`https://cache-${sequence}.hf.space`],
-        dock: "right", ...settings,
+        dock: "right", ratingSeen: true, ...settings, // ratingSeen: no review request unless a test asks for one
       }), { sequence: ++id, settings });
       return { since: mock.calls.length };
     }
@@ -216,14 +216,20 @@ async function runBrowser(extension, temp, out, test, packaged) {
       }
     }
 
+    // The real AQ.tidy(), `ms` late: time to close the panel while the ask is still in flight.
+    const slowTidy = (page, ms) => isolated(page, (ms) => {
+      const tidy = AQ.tidy;
+      AQ.tidy = async (r) => { await new Promise((done) => setTimeout(done, ms)); return tidy(r); };
+      return true;
+    }, ms);
     async function clickAsk(ui, e) {
       if (e.choose) {
         assert(await ui("best").isDisabled());
         await ui("side-" + e.choose.toLowerCase()).click();
       }
       const button = ui(e.explain ? "explain" : "best");
-      assert.match(await button.textContent(), e.explain ? /^Explain / : /^Best move for (White|Black)$/);
-      if (e.explain) assert.equal(await button.textContent(), "Explain " + e.explain);
+      assert.match(await button.textContent(), e.explain ? /^Would Queen play .+\?$/ : /^Queen's move for (White|Black)$/);
+      if (e.explain) assert.equal(await button.textContent(), `Would Queen play ${e.explain}?`);
       await button.click();
     }
 
@@ -239,6 +245,8 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await ui("notice-ok").click();
         assert(await ui("explain").isVisible());
         assert.equal(posts(since).length, 0);
+        assert.deepEqual(await ui("ask").locator(".row .btn").allTextContents(), ["Would Queen play 3.Bc4?", "Queen's move for Black"]);
+        assert.equal(await ui("expect").textContent(), "Queen always explains its own move. It comments on Bc4 only if it considered it.");
         await shot(page, "ask-move");
         await test("axe reaches named and deliberately unnamed controls in the panel shadow root", () => axeProof(page));
       });
@@ -362,7 +370,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await output(ui, "result");
         await ui("best").click();
         await output(ui, "result");
-        assert.match(await ui("result-footer").textContent(), /cached/);
+        assert.match(await ui("result-footer").textContent(), /saved answer/);
         assert.equal(posts(since).length, 1);
         await shot(page, "result-cached");
         await navigate(page, "lichess-start");
@@ -387,7 +395,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await output(ui, "result");
         await navigate(page, "lichess-mate");
         await ui("stale").waitFor();
-        assert.match(await ui("stale-reask").textContent(), /Explain 2\.\.\.Qh4#/);
+        assert.equal(await ui("stale-reask").textContent(), "Would Queen play 2...Qh4#?");
         await ui("stale-reask").click();
         await output(ui, "result");
         assert.deepEqual(posts(since)[1]?.body.data.slice(0, 2), [START, "f3 e5 g4"]);
@@ -429,7 +437,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
           look();
         }), { html: SITES["lichess-start"].html, host: selectors.host, reask: selectors["stale-reask"] });
         assert(took <= 300, "re-ask after " + Math.round(took) + " ms");
-        assert.equal(await ui("stale-reask").textContent(), "Best move for White");
+        assert.equal(await ui("stale-reask").textContent(), "Queen's move for White");
         assert(await ui("ask-again").isDisabled());
         await shot(page, "result-stale-settled");
         await ui("stale-reask").click();
@@ -642,7 +650,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
       });
     }
 
-    for (const action of ["cancel", "close", "navigate", "tab"]) {
+    for (const action of ["cancel", "navigate", "tab"]) {
       await test("Browser streaming mock observes abort on " + action, async () => {
         const { since } = await setup("cancel");
         await withPage("lichess-analysis", async (page, ui) => {
@@ -1010,7 +1018,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         };
         // Before any message each region is empty, rendered (not display: none) and in the accessibility tree.
         const regions = { "token-error": "alert", "token-status": "status", "primary-status": "status", "custom-error": "alert", "custom-status": "status",
-          "ai-error": "alert", "ai-status": "status" };
+          "ai-error": "alert", "ai-status": "status", "answers-status": "status" };
         for (const [id, role] of Object.entries(regions)) {
           assert.deepEqual(await t(id).evaluate((el) => [el.getAttribute("role"), el.textContent, el.checkVisibility(), getComputedStyle(el).display !== "none"]),
             [role, "", true, true], id);
@@ -1135,7 +1143,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
               [["4.Nxe5 Qf6", "nowrap"], ["5.O-O Ne6", "nowrap"], ["6.d4 d6", "nowrap"]]);
           }
           if (name === "card-explain-disagree") {
-            assert.equal(await ui("verdict").textContent(), "This explains Bb5. Queen's note on Bc4 comes first.");
+            assert.equal(await ui("verdict").count(), 0, "Queen's note follows the headline directly");
             assert.equal(await ui("played").locator("h4").textContent(), "Queen on 3.Bc4");
             assert.deepEqual(await cardText(ui, "others", ".mv"), ["3.d4"]);
           }
@@ -1209,6 +1217,199 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.equal(await ui("headline").count(), 0);
         assert.equal(posts(since).length, 2);
       });
+    });
+
+    // --- 1.0.1: asks that outlive the panel, the lichess link, the review request, saved answers ---
+    const launcherText = (ui) => ui("launcher").locator("span:not([aria-hidden])").textContent();
+    await test("Browser closing the panel keeps the ask: the launcher says Thinking…, then Answer ready, and reopening shows the answer", async () => {
+      const { since } = await setup();
+      await withPage("lichess-recorded", async (page, ui) => {
+        await ui("launcher").click();
+        await slowTidy(page, 3000);
+        await ui("best").click();
+        await ui("cancel").waitFor();
+        await ui("close").click();
+        await ui("launcher").waitFor();
+        assert.equal(await ui("launcher").getAttribute("data-state"), "thinking");
+        assert.equal(await launcherText(ui), "Thinking…");
+        assert.match(await ui("launcher").ariaSnapshot(), /button "Ask Queen: Thinking…"/);
+        assert.equal(await ui("launcher-live").textContent(), "");
+        await shot(page, "launcher-thinking");
+        await until(async () => await ui("launcher").getAttribute("data-state") === "ready");
+        assert.equal(await launcherText(ui), "Answer ready");
+        assert.match(await ui("launcher").ariaSnapshot(), /button "Ask Queen: Answer ready"/);
+        assert.match(await ui("launcher-live").ariaSnapshot(), /^- status: Queen's answer is ready\./);
+        // The gold dot only decorates the words beside it.
+        assert.deepEqual(await ui("launcher").evaluate((el) => [getComputedStyle(el, "::after").backgroundColor, getComputedStyle(el, "::after").width]), ["rgb(217, 180, 95)", "8px"]);
+        await shot(page, "launcher-ready");
+        assert.equal(get(since).aborted, undefined, "the stream was not aborted");
+        await ui("launcher").click();
+        await output(ui, "result");
+        assert.match(await ui("headline").textContent(), /Queen plays 4\.Nxe5/);
+        assert.equal(await ui("out").evaluate((el) => el.getRootNode().activeElement === el), true, "focus is on the answer");
+        assert.equal(posts(since).length, 1);
+        await ui("close").click();
+        await ui("launcher").waitFor();
+        assert.equal(await launcherText(ui), "Ask Queen");
+        assert.match(await ui("launcher").ariaSnapshot(), /^- button "Ask Queen"/);
+        // The status region outside the panel adds nothing to the page's scroll area.
+        const [withIt, without] = await page.evaluate((host) => {
+          const el = document.querySelector(host), size = () => [document.documentElement.scrollWidth, document.documentElement.scrollHeight];
+          const withIt = size();
+          el.remove();
+          const without = size();
+          document.documentElement.append(el);
+          return [withIt, without];
+        }, selectors.host);
+        assert.deepEqual(withIt, without);
+      });
+    });
+
+    await test("Browser closed panel: the ask outlives the close and two launcher ticks, and a move to a game in progress aborts it", async () => {
+      const { since } = await setup("cancel");
+      await withPage("lichess-analysis", async (page, ui) => {
+        await ui("launcher").click();
+        await ui("best").click();
+        const stream = await until(() => get(since));
+        await ui("close").click();
+        await sleep(2500);
+        assert.equal(stream.aborted, undefined, "closing does not abort");
+        assert.equal(await ui("launcher").getAttribute("data-state"), "thinking");
+        const when = Date.now();
+        await navigate(page, "lichess-in-progress");
+        await until(() => stream.aborted, 2500);
+        assert(stream.aborted - when <= 2000, String(stream.aborted - when));
+        await until(async () => !await ui("launcher").isVisible());
+        assert.equal(await ui("launcher-live").textContent(), "");
+        assert.equal(await ui("headline").count(), 0);
+        assert.equal(posts(since).length, 1);
+      });
+    });
+
+    await test("Browser result links to lichess analysis for the analysed position: a plain link, with no request until it is clicked", async () => {
+      const { since } = await setup();
+      await withPage("lichess-analysis", async (page, ui) => {
+        await ui("launcher").click();
+        await ui("explain").click();
+        await output(ui, "result");
+        // Explain 3.Bc4: Queen analysed the position before it.
+        assert.deepEqual(await ui("lichess").evaluate((a) => [a.localName, a.href, a.target, a.rel, a.textContent]),
+          ["a", "https://lichess.org/analysis/standard/" + NC6.replace(/ /g, "_"), "_blank", "noopener noreferrer", "Check with an engine on lichess (opens in a new tab)"]);
+        assert(await ui("lichess").isVisible());
+        assert.deepEqual(await ui("out").evaluate((out) => ["aq-copy-fen", "aq-ask-again", "aq-lichess", "aq-result-footer"].map((id) =>
+          [...out.querySelectorAll("[data-testid]")].findIndex((el) => el.dataset.testid === id)).every((at, i, all) => at >= 0 && (!i || at > all[i - 1]))), true);
+        await shot(page, "result-lichess-link");
+        await page.setViewportSize({ width: 320, height: 800 });
+        await sleep(250);
+        assert.deepEqual(await layoutProblems(page, selectors.host), [], "320 px");
+        assert.deepEqual(mock.calls.slice(since).map((r) => r.host), Array(2).fill("boneyland-queen-pawn-8.hf.space"), "only the ask itself");
+        assert.deepEqual(outside, []);
+      });
+    });
+
+    await test("Browser review request: one line under the answer, ended from the keyboard, passes axe and fits 320 px", async () => {
+      await setup();
+      const extensionId = new URL((await worker(ctx)).url()).host;
+      await withPage("lichess-recorded", async (page, ui) => {
+        // A stand-in for the background's half: getPrefs says askRating until setPrefs has said ratingSeen.
+        await isolated(page, () => {
+          const real = chrome.runtime.sendMessage.bind(chrome.runtime), sets = globalThis.aqSets = [];
+          chrome.runtime.sendMessage = async (m) => {
+            if (m?.type === "setPrefs") sets.push(m.prefs);
+            const out = await real(m);
+            return m?.type === "getPrefs" ? { ...out, askRating: !sets.some((p) => p.ratingSeen === true) } : out;
+          };
+          return true;
+        });
+        await ui("launcher").click();
+        await fakeTidy(page, CARDS.BEST);
+        await ui("best").click();
+        await output(ui, "result");
+        assert(await ui("rate").isVisible());
+        const said = await ui("rate").ariaSnapshot();
+        assert.match(said, /text: Finding this useful\? A review helps other players find Ask Queen\./);
+        assert.match(said, /link "Review it on the Chrome Web Store \(opens in a new tab\)"/);
+        assert.match(said, /button "Don't ask again"/);
+        assert.deepEqual(await ui("rate-link").evaluate((a) => [a.href, a.target, a.rel]),
+          [`https://chromewebstore.google.com/detail/${extensionId}/reviews`, "_blank", "noopener noreferrer"]);
+        assert.equal(await ui("out").locator('[data-testid="aq-rate"]').count(), 1);
+        assert.equal(await ui("rate").evaluate((el) => el.nextElementSibling), null, "the last thing under the answer");
+        await ui("rate").scrollIntoViewIfNeeded();
+        await cardAxe(page, "review request");
+        await shot(page, "result-review-request");
+        await page.setViewportSize({ width: 320, height: tall.viewport.height });
+        await sleep(250);
+        assert.deepEqual(await layoutProblems(page, selectors.host), [], "320 px");
+        await shot(page, "narrow-result-review-request-320");
+        assert.deepEqual(await isolated(page, () => globalThis.aqSets), [], "showing it writes nothing");
+        await ui("rate-dismiss").focus();
+        await page.keyboard.press("Enter");
+        assert(!await ui("rate").isVisible());
+        assert.deepEqual(await isolated(page, () => globalThis.aqSets.map((p) => p.ratingSeen)), [true]);
+        assert.equal(await ui("out").evaluate((el) => el.getRootNode().activeElement === el), true, "focus stays in the answer");
+        // Never again: not after the panel is opened again, and not under the next answer.
+        await ui("close").click();
+        await ui("launcher").click();
+        await ui("ask-again").click();
+        await output(ui, "result");
+        assert.equal(await ui("rate").count(), 0);
+        assert.equal((await isolated(page, () => globalThis.aqSets)).length, 1);
+      }, tall);
+    });
+
+    await test("Browser Settings: Saved answers shows the count, clears on a click with a status message, follows storage and passes axe", async () => {
+      const sw = await worker(ctx);
+      const t = (page, id) => page.locator(`[data-testid="opt-answers-${id}"]`);
+      // A stand-in for the background's answerCount and clearAnswers, in place before options.js runs. null: no reply.
+      const stub = (count) => {
+        const state = window.aqAnswers = { count, asked: [] }, real = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = async (m) => {
+          if (!["answerCount", "clearAnswers"].includes(m?.type)) return real(m);
+          state.asked.push(m.type);
+          if (state.count === null) return undefined;
+          if (m.type === "answerCount") return { count: state.count };
+          const cleared = state.count;
+          state.count = 0;
+          return { ok: true, cleared };
+        };
+      };
+      const scan = async (page, name) => {
+        await page.screenshot({ path: path.join(out, name + ".png"), fullPage: true });
+        assert.deepEqual(seriousOrCritical(await withAxe(page, () => axe.run())), [], name);
+      };
+      for (const [count, line, said] of [
+        [12, "12 answers are saved on this device.", "Cleared 12 saved answers."],
+        [1, "1 answer is saved on this device.", "Cleared 1 saved answer."],
+        [0, "No answers are saved on this device.", "There were no saved answers."],
+        [null, "Couldn't count the saved answers.", "Couldn't clear the saved answers."],
+      ]) {
+        const page = await ctx.newPage();
+        try {
+          await page.addInitScript(stub, count);
+          await page.goto(new URL("options.html", sw.url()).href);
+          await until(async () => await t(page, "count").textContent() === line);
+          assert.deepEqual([await t(page, "status").getAttribute("role"), await t(page, "status").textContent()], ["status", ""], "no message before a click");
+          assert.deepEqual(await page.evaluate(() => window.aqAnswers.asked), ["answerCount"], "nothing is cleared on load");
+          const region = await page.locator('section[aria-labelledby="answers-h"]').ariaSnapshot();
+          assert.match(region, /heading "Saved answers" \[level=2\]/);
+          assert.match(region, /on this device for up to 30 days[\s\S]*never leave this browser[\s\S]*button "Clear saved answers"/);
+          if (count === 12) await scan(page, "options-answers");
+          await t(page, "clear").focus();
+          await page.keyboard.press("Enter");
+          await until(async () => await t(page, "status").textContent() === said);
+          await until(async () => await t(page, "count").textContent() === (count === null ? line : "No answers are saved on this device."));
+          assert.equal(await page.evaluate(() => document.activeElement?.dataset.testid), "opt-answers-clear", "focus stays on the button");
+          if (count !== 12) continue;
+          await scan(page, "options-answers-cleared");
+          // Answers saved, or cleared by the background, while this page is open: the count follows storage changes.
+          await page.evaluate(() => { window.aqAnswers.count = 5; return chrome.storage.local.set({ aqTestTick: Date.now() }); });
+          await until(async () => await t(page, "count").textContent() === "5 answers are saved on this device.");
+          assert.equal(await t(page, "status").textContent(), said, "the last message stays");
+        } finally {
+          await page.close();
+          await sw.evaluate(() => chrome.storage.local.remove("aqTestTick"));
+        }
+      }
     });
 
     await test("Browser Settings: Chrome's on-device AI shows each state, downloads only on a click with progress, and passes axe", async () => {
@@ -1361,7 +1562,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await ui("notice-ok").click();
         assert.equal(await focused(page), "aq-panel");
         const ask = await snap("Ask", ui("panel"));
-        assert.match(ask, /button "Explain 3\.Bc4"[\s\S]*button "Best move for Black"[\s\S]*button "Read the board again"/);
+        assert.match(ask, /button "Would Queen play 3\.Bc4\?"[\s\S]*button "Queen's move for Black"[\s\S]*paragraph: Queen always explains its own move\. It comments on Bc4 only if it considered it\.[\s\S]*button "Read the board again"/);
         assert.equal(ask.match(/- status/g)?.length, 2, "both status regions are exposed while empty");
         assert.match(ask, /- alert/, "and the alert region");
         assert.doesNotMatch(ask, /♛|×|←/, "decorative glyphs are hidden");
@@ -1392,7 +1593,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await output(ui, "result");
         const result = await snap("Result", ui("panel"));
         assert.match(result, /- status:\s+- heading "Queen plays 3\.\.\.Be7" \[level=3\]/);
-        assert.match(result, /Queen's full answer[\s\S]*button "Copy FEN"[\s\S]*button "Ask again"/);
+        assert.match(result, /Queen's full answer[\s\S]*button "Copy FEN"[\s\S]*button "Ask again"[\s\S]*link "Check with an engine on lichess \(opens in a new tab\)"/);
         await navigate(page, "lichess-start");
         await ui("stale").waitFor();
         const stale = await snap("Stale result", ui("panel"));
@@ -1403,6 +1604,24 @@ async function runBrowser(extension, temp, out, test, packaged) {
         const gated = await snap("Gated", ui("panel"));
         assert.match(gated, /- status: Available after the game ends\./);
         assert.deepEqual(gated.match(/- button[^\n]*/g), ['- button "Close"']);
+      });
+      await setup();
+      await withPage("lichess-analysis", async (page, ui) => {
+        await ui("launcher").click();
+        await slowTidy(page, 1500); // long enough to close the panel before the answer is shown
+        await ui("best").focus();
+        await page.keyboard.press("Enter");
+        await ui("cancel").waitFor();
+        await page.keyboard.press("Escape");
+        await ui("launcher").waitFor();
+        assert.match(await snap("Launcher, panel closed while Queen is thinking", ui("launcher")), /button "Ask Queen: Thinking…"/);
+        assert.equal(await focused(page), "aq-launcher");
+        await until(async () => await ui("launcher").getAttribute("data-state") === "ready");
+        assert.match(await snap("Launcher, an answer arrived while the panel was closed", ui("launcher")), /button "Ask Queen: Answer ready"/);
+        assert.match(await snap("The launcher's status region", ui("launcher-live")), /^- status: Queen's answer is ready\./);
+        await page.keyboard.press("Enter");
+        await ui("headline").waitFor();
+        assert.equal(await focused(page), "aq-out", "opening moves focus to the answer");
       });
       await setup();
       await withPage("lichess-recorded", async (page, ui) => {
@@ -1431,6 +1650,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.match(settings, /checkbox "Send my Hugging Face token to this server too" \[disabled\]/);
         assert.equal(settings.match(/- alert/g)?.length, 3);
         assert.match(settings, /region "Chrome's on-device AI \(optional\)"/);
+        assert.match(settings, /region "Saved answers"[\s\S]*button "Clear saved answers"/);
         await page.locator('[data-testid="opt-token-save"]').click();
         assert.match(await snap("Settings after saving with no token", page.locator("body")), /- alert: Paste a token first\./);
         assert.equal(await focused(page), "opt-token", "focus goes back to the field");

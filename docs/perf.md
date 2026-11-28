@@ -15,6 +15,10 @@ Ask Queen does almost nothing while its panel is closed. This note records how t
   - `checkVisibility()` reads computed style (display, visibility, content-visibility), not layout.
   - It never scans the board and never calls `getBoundingClientRect` or `getClientRects`.
 - The board scan and other layout reads (`readPosition()`) happen only when the panel opens and when you click Ask.
+- Since 1.0.1 a question asked before the panel was closed keeps running. Until its answer arrives, the wait's own
+  one-second timer runs too, and the same tick checks that the page is still the one that was asked about. The
+  launcher is written only when its state changes ("Thinking…", then "Answer ready"). With no question in flight,
+  nothing above changes.
 - Nothing else touches the site: there are no listeners on site events beyond those two passive flag setters, that observer and the key guard, and no writes to the site's DOM or styles.
 
 ## Measurement

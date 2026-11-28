@@ -4,6 +4,10 @@
 interface between the panel and the formatter is in [section 8](#8-the-interface-exact). Where an earlier section
 and section 8 differ, section 8 is right.
 **Mockups:** `docs/output-format-mockup.html`, rendered to `docs/output-format/*.png` (360 px wide).
+**Since 1.0.1:** the ask buttons read "Would Queen play 4.O-O?" and "Queen's move for White" (the mockups still show
+1.0.0's "Explain 4.O-O" and "Best move for White"), the sub-line under a disagreement is shown only when Queen has no
+note on the played move, the actions are followed by a link to lichess analysis, and closing the panel no longer
+drops an answer in flight. The lines below that changed say so.
 
 Today a result is a headline, a critical line and then Queen's prose as written: four long paragraphs. This proposal
 turns it into a short card that a club player can scan mid-review, and keeps Queen's full text one tap away.
@@ -31,7 +35,7 @@ Sections, top to bottom. "Source" says who may write the section (section 2 has 
 | 9 | Other moves | Up to 3 moves from Queen's own list, each with a short tag and one line. | list and tag by rule, line by formatter |
 | 10 | Queen's full answer | Collapsed. Queen's text exactly as shown today, plus its evaluation sentence. Always present. | Queen, untouched |
 | 11 | Who wrote what | One small line under the disclosure. | fixed copy |
-| 12 | Actions and footer | Copy FEN, Ask again, "Answered by … in 16 s". Unchanged. | existing |
+| 12 | Actions and footer | Copy FEN, Ask again, the link "Check with an engine on lichess (opens in a new tab)" (1.0.1: the analysed position, `r.fen`, on lichess's analysis board), then "Answered by … in 16 s", with " · saved answer" when it came from the device. After a few answers a one-time review request is the last line. | existing |
 
 The verdict, the estimate, the reasons and the line fit in the first screen of the panel at 800 px tall.
 
@@ -41,7 +45,7 @@ The verdict, the estimate, the reasons and the line fit in the first screen of t
 |------|--------------|-----|
 | **Best move** | Verdict "Queen plays 4.Nxe5". All sections except 4. | `best-move.png`, and `best-move-fallback.png` for the same answer without Gemini Nano |
 | **Explain, Queen agrees** | Verdict "Queen agrees with 4.Nxe5". The old sub-line "This is its explanation." goes: "Why 4.Nxe5" follows directly. | `explain-agree.png` |
-| **Explain, Queen prefers another move** | Verdict "4.O-O was played. Queen prefers 4.Nxe5." If Queen's text rates the played move, section 4 shows that note first and the played move leaves "Other moves". If it doesn't, the sub-line stays "Queen can't judge d3 directly." Every heading names the move it is about. | `explain-disagree.png`, `explain-disagree-unlisted.png` |
+| **Explain, Queen prefers another move** | Verdict "4.O-O was played. Queen prefers 4.Nxe5." If Queen's text rates the played move, section 4 shows that note first and the played move leaves "Other moves". If it doesn't, the sub-line stays "This explains Nxe5. Queen can't judge d3 directly." Every heading names the move it is about. | `explain-disagree.png`, `explain-disagree-unlisted.png` |
 | **Board-only read** | No move numbers anywhere the extension writes one: "Queen plays Nxe5", "Why Nxe5", "O-O", "c3". The main line keeps today's rule: numbered from 1 with "Numbered from this position", or numbers dropped. | `board-only.png` |
 | **No clear move** | No estimate, reasons, idea or other moves. The headline, the caveats, "Queen's text suggests 3...Be7 (unverified)", one line saying why there are no short points, and Queen's full answer **open**. | `no-clear-move.png` |
 
@@ -409,7 +413,11 @@ House voice: plain, short, "Queen" as the name, nothing that claims the answer i
 | Headline, no clear move | `Queen didn't name a clear move` (unchanged) |
 | Sub-line, agree | none (was `This is its explanation.`) |
 | Sub-line, disagree, played move not rated | `This explains Nxe5. Queen can't judge d3 directly.` (unchanged) |
-| Sub-line, disagree, played move rated | `This explains Nxe5. Queen's note on O-O comes first.` |
+| Sub-line, disagree, played move rated | none since 1.0.1: the note follows the headline directly (was `This explains Nxe5. Queen's note on O-O comes first.`) |
+| Ask buttons (1.0.1) | `Would Queen play 4.O-O?`, `Queen's move for White` (were `Explain 4.O-O`, `Best move for White`) |
+| Under the ask buttons (1.0.1) | `Queen always explains its own move. It comments on O-O only if it considered it.` |
+| Link under the actions (1.0.1) | `Check with an engine on lichess (opens in a new tab)` |
+| Review request (1.0.1) | `Finding this useful? A review helps other players find Ask Queen.` `Review it on the Chrome Web Store (opens in a new tab)`, and a × named `Don't ask again` |
 | Heading, played move | `Queen on 4.O-O` |
 | Estimate, words | `White is better`, `Black is slightly better`, `About equal` |
 | Estimate, sub-line | `Queen's estimate after 4.Nxe5` |
@@ -515,8 +523,9 @@ contract is `docs/review/contract.md`, "Answer card". The panel is tested agains
   window's model when it is `"available"`, so `AQ.tidy` finds it loaded (section 3, Warm-up). It never throws.
 - If it rejects, or resolves with nothing, the panel shows the untouched result.
 - **One status, two sources.** The worker sends the port status `"tidying"` while it builds the card, and the panel
-  starts the same wait itself when it calls `AQ.tidy`. Either way the ask stays in flight: Cancel, closing the panel
-  and leaving the position all drop the answer, and a late result is ignored. A repeat click on the same ask is
+  starts the same wait itself when it calls `AQ.tidy`. Either way the ask stays in flight: Cancel, another ask
+  and leaving the page all drop the answer, and a late result is ignored. Closing the panel does not (1.0.1): the
+  answer is rendered into the closed panel and the launcher says "Answer ready". A repeat click on the same ask is
   ignored too.
 - **The tidying status is shown only after 250 ms** of that wait, in the existing polite status region. The rules
   alone finish at once, so most answers never show it and a screen reader hears only the headline. `data-state` on

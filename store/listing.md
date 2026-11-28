@@ -25,9 +25,14 @@ Game Review says a move was a mistake. Ask Queen tells you what the QUEEN chess 
 After a game on chess.com or lichess, click a move, then click Ask Queen. The extension reads the position from the page, works out whose move it is, and asks QUEEN, a chess language model from Princeton NLP, for its move and its reasoning in plain English.
 
 WHAT YOU CAN ASK
-• Explain a move. QUEEN analyses the position before the move you clicked. If it would play the same move, it explains why. If not, it shows its own move and the reasons for it.
-• Ask what QUEEN would play next in the position on the board.
+• "Would Queen play 14...Nf6?" QUEEN analyses the position before the move you clicked. If it would play the same move, it explains why. If not, it shows its own move and the reasons for it.
+• "Queen's move for White." What QUEEN would play next in the position on the board.
 • The answer is a short card: QUEEN's move, its estimate, the main line and a few short reasons, with QUEEN's full text one click away. The short text is written on your device, by Chrome's built-in AI when it is available, and nothing extra is sent.
+
+WHILE YOU WAIT, AND AFTER
+• Close the panel and keep looking at your game. The question keeps running, and the Ask Queen button says when the answer is ready.
+• Every answer has a link that opens its position in lichess analysis, so you can check it with an engine.
+• Answers are kept on your device for up to 30 days, so the same question opens at once. You can clear them in Settings.
 
 WHERE IT WORKS
 • chess.com: Game Review and Analysis.
@@ -45,7 +50,7 @@ LIMITS, STATED PLAINLY
 • Off during games.
 
 PRIVACY
-Nothing is sent until you click. A click sends the position, its moves and, if you added one, your Hugging Face token to a community-run QUEEN server on Hugging Face. If that server fails, the same request is sent once to a backup server. No username, game link, clock or chat. No analytics and no ads. The servers are third parties and are named in the extension and in the privacy policy.
+Nothing is sent until you click. A click sends the position, its moves and, if you added one, your Hugging Face token to a community-run QUEEN server on Hugging Face. If that server fails, the same request is sent once to a backup server. No username, game link, clock or chat. No analytics and no ads. The servers are third parties and are named in the extension and in the privacy policy. Saved answers stay in your browser. The lichess link is an ordinary link: lichess.org gets the position only if you click it.
 
 Unofficial. Not affiliated with or endorsed by Chess.com, Lichess, Princeton NLP or Hugging Face.
 ```
@@ -67,7 +72,7 @@ Shown in the description above, in Settings, in the README and in `LICENSE`:
 Upload them in this order:
 
 1. `01-best-move.png`: the answer card for Queen's move, with the estimate, the reasons, the main line and other moves.
-2. `02-explain-move.png`: explaining a move Queen disagrees with.
+2. `02-explain-move.png`: a move Queen would not play, with its note on that move and its own choice.
 3. `03-ask.png`: the ask view with a move selected.
 4. `04-first-use.png`: the first-use notice naming the servers.
 

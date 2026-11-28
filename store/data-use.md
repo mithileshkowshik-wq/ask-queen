@@ -32,6 +32,33 @@ only with a separate opt-in for that exact address, and saving a different addre
 These transfers are the extension's single purpose and are disclosed in the first-use notice, in Settings and in the
 privacy policy.
 
+## Links the user can click
+
+Two links in the panel open another site in a new tab. The extension makes no request for either, and neither needs
+a permission.
+
+- **Check with an engine on lichess**, under each answer, is an ordinary link to
+  `https://lichess.org/analysis/standard/<FEN>`. If the user clicks it, the browser opens lichess.org with the
+  analysed position in the address, without a referrer. This is the same "Website content" already answered Yes
+  above, going to one more recipient, only on that click. It is disclosed in the privacy policy, and the link's own
+  text names lichess.
+- **Review it on the Chrome Web Store** is shown once the user has had a few answers. Its address holds only the
+  extension's ID. No user data is in it, and nothing is offered for a review.
+
+## Stored on the device
+
+Kept in `chrome.storage.local`, in this browser profile only and never synced:
+
+- the settings (token, server choice, custom server and its token opt-in) and the panel preferences. The token is
+  sent as the table above says. The rest is only used on the device.
+- Queen's answers, with the position and moves they answer, for up to 30 days and about 200 at most, so a repeat
+  question needs no request. They are never sent anywhere. The user can see the count and clear them in Settings.
+  Changing the token or server settings clears them too.
+- a count of answers received and whether the user has closed the one-time review request. Neither is sent anywhere.
+
+Local storage is not collection or transfer, so it changes no answer in the table above. The saved answers hold the
+same "Website content" (a chess position and its moves) that the table already declares.
+
 ## Processing on the device
 
 After a QUEEN server answers, the extension shortens the answer into a few points inside the browser. It uses Chrome's
@@ -53,7 +80,8 @@ Tick all three:
 - [x] I do not use or transfer user data to determine creditworthiness or for lending purposes.
 
 Basis for the first: sending the position and token to the QUEEN servers is necessary to provide the user-facing
-feature, is initiated by the user's click, and is disclosed before first use.
+feature, is initiated by the user's click, and is disclosed before first use. The lichess link is a navigation the
+user starts by clicking a link that names its destination.
 
 ## Privacy policy URL
 
