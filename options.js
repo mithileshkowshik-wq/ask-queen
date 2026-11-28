@@ -1,4 +1,4 @@
-// Settings page. chrome.storage.local holds token, tokenFor, primary and custom; the background reads them.
+// Settings page. chrome.storage.local holds token, tokenFor, primary, custom, guessFirst and glossary; the background reads them.
 // A saved token is shown only as hf_…abcd and is never put back into the field.
 const $ = (id) => document.getElementById(id);
 const store = chrome.storage.local;
@@ -8,7 +8,9 @@ const say = (id, text = "") => { $(id).textContent = text; };
 const pattern = (origin) => ({ origins: [origin + "/*"] });
 
 async function render() {
-  const { token, primary, custom, tokenFor } = await store.get(["token", "primary", "custom", "tokenFor"]);
+  const { token, primary, custom, tokenFor, guessFirst, glossary } = await store.get(["token", "primary", "custom", "tokenFor", "guessFirst", "glossary"]);
+  $("guess-first").checked = guessFirst !== false; // both are on unless switched off here
+  $("glossary").checked = glossary !== false;
   const saved = typeof token === "string" && token;
   $("saved").replaceChildren(saved ? "Saved token: " : "No token saved.");
   if (saved) $("saved").append(Object.assign(document.createElement("code"), { textContent: `hf_…${token.slice(-4)}` }));
@@ -23,36 +25,45 @@ async function render() {
 }
 
 // --- token ---
-const hideTyping = () => { $("show").checked = false; $("token").type = "password"; };
-$("show").addEventListener("change", () => { $("token").type = $("show").checked ? "text" : "password"; });
-$("token").addEventListener("input", () => { say("token-error"); say("token-status"); });
+const hideTyping = () => { $("show").checked = false; $("token-input").type = "password"; };
+$("show").addEventListener("change", () => { $("token-input").type = $("show").checked ? "text" : "password"; });
+$("token-input").addEventListener("input", () => { say("token-error"); say("token-status"); });
 
 $("token-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const token = $("token").value.trim();
+  const token = $("token-input").value.trim();
   say("token-status");
   if (!TOKEN.test(token)) {
     say("token-error", token ? "That doesn't look like a Hugging Face token. It starts with hf_ and has only letters and digits after it."
       : "Paste a token first.");
-    return $("token").focus();
+    return $("token-input").focus();
   }
   await store.set({ token });
-  $("token").value = "";
+  $("token-input").value = "";
   hideTyping();
   say("token-error");
   await render();
-  say("token-status", "Token saved. Go back to your game and ask again.");
+  say("token-status", "Token saved. A game tab that ran out of quota is asking again by itself.");
 });
 
 $("remove").addEventListener("click", async () => {
   await store.remove("token");
-  $("token").value = "";
+  $("token-input").value = "";
   hideTyping();
   say("token-error");
   await render();
   say("token-status", "Token removed from this browser.");
-  $("token").focus();
+  $("token-input").focus();
 });
+
+// --- in the panel ---
+// Two switches the panel reads through the background's getPrefs. Both are on unless storage holds false.
+for (const [id, key, name] of [["guess-first", "guessFirst", "Guess first"], ["glossary", "glossary", "Chess terms"]]) {
+  $(id).addEventListener("change", async () => {
+    await store.set({ [key]: $(id).checked });
+    say("panel-status", `${name}: ${$(id).checked ? "on" : "off"}. It applies the next time you open the panel.`);
+  });
+}
 
 // --- primary server ---
 $("primary").addEventListener("change", async () => {

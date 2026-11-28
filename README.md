@@ -18,6 +18,14 @@ It does:
   *before* that move and says what it would play. If that is the move you clicked, QUEEN agrees and explains it. If
   not, you get QUEEN's move and its reasons.
 - **Find QUEEN's move.** **Queen's move for White** asks what QUEEN would play in the position on the board.
+- **Show QUEEN's reply to your move.** When QUEEN prefers another move, **See Queen's reply to 14...Nf6** asks what
+  QUEEN would play against the move from the game. That often shows why QUEEN didn't choose it.
+- **Let you guess first.** While QUEEN thinks, the panel asks "What would you play?" and then says whether QUEEN
+  plays the same move. Your guess stays on your computer.
+- **Draw the position.** The answer has a small board with QUEEN's move marked, and it plays through the main line
+  as you point at its moves.
+- **Explain chess terms.** Words such as "fork" and moves such as "Nxe5" in QUEEN's text have a one-line
+  explanation, on a dotted underline.
 - **Read the position for you**, including whose move it is. When it can't tell, it asks you: White or Black.
 
 It doesn't:
@@ -26,7 +34,8 @@ It doesn't:
   you wait: "Queen always explains its own move. It comments on Nf6 only if it considered it." When QUEEN prefers
   another move and has nothing on yours, the answer says "This explains Bd7. Queen can't judge Nf6 directly." If
   QUEEN's own text happens to rate the move you played, that note is shown first, under "Queen on 14...Nf6", and it is
-  still QUEEN's view of its own alternatives, not a check of your move.
+  still QUEEN's view of its own alternatives, not a check of your move. **See Queen's reply to 14...Nf6** doesn't
+  grade the move either: it shows QUEEN's move for the other side, and you draw the conclusion.
 - **Replace an engine.** QUEEN is a language model. Its explanations can be wrong, and the panel says so on every
   screen. Check anything that matters with an engine: every answer has a link that opens its position in lichess
   analysis.
@@ -60,10 +69,19 @@ Then, on either site:
 3. Wait. An answer usually takes 15 to 60 seconds, and the free servers queue requests, so it can take longer. After
    two and a half minutes the extension gives up and tells you. **Cancel** stops it at any time.
 
+While you wait for QUEEN's own move, the panel asks **What would you play?** Type a move the way the move list
+writes it (Nf3, exd5, O-O) and press Enter, or ignore the field. The answer then says "You guessed Nf3. Queen plays it
+too." or names QUEEN's move. The guess is checked on your computer and is never sent or saved. **Let me guess first**
+in Settings switches the field off.
+
 You don't have to keep the panel open while you wait. Close it and the question keeps running: the Ask Queen button
 says "Thinking…", then "Answer ready", and opening the panel shows the answer.
 
-The answer is a short card, described under [The answer card](#the-answer-card). Under it:
+The answer is a short card, described under [The answer card](#the-answer-card). When QUEEN prefers a different
+move from the one played, **See Queen's reply to 14...Nf6** asks one more question: QUEEN's move in the position
+after 14...Nf6. Its card is titled "Queen's reply to 14...Nf6".
+
+Under the card:
 
 - **Copy FEN** copies the analysed position.
 - **Ask again** gets a fresh answer.
@@ -100,8 +118,11 @@ The answer is a short card, so you can take it in while you look at the board. F
   text, or the board has moved since.
 - **Queen's estimate**: a signed number in pawns in a small chip (light when White is ahead, dark when Black is) and
   who is better in words, for example "+1.51, White is better".
+- **The board and the main line**: a small board of the position QUEEN analysed, seen from the side to move, with
+  an arrow for QUEEN's move. Beside it is QUEEN's line as numbered moves, with its own move highlighted. Point at a
+  move in the line, or tab to it, and the board shows the position after that move, with the move's two squares
+  marked. Moving away puts the board back.
 - **Why 14...Bd7**: up to three short reasons.
-- **Main line**: QUEEN's line as numbered moves, with its own move highlighted.
 - **Key idea**: one line, when QUEEN states a plan.
 - **Other moves**: up to three moves from QUEEN's own list, each with a tag such as "Also good" or "Slightly worse"
   and one line.
@@ -117,6 +138,10 @@ Where the text comes from:
   picked and trimmed by rules. Either way nothing extra is sent anywhere.
 - **One line under the card says which it was**, for example "Chrome's built-in AI shortened the rest on this
   device."
+
+Chess terms and moves in the card and in the full answer have a dotted underline the first time they appear. Point
+at one, or tab to it, for one plain line, such as "Nxe5: knight takes on e5". The explanations are a fixed list in the
+extension, written for this purpose and not by QUEEN. **Explain chess terms** in Settings switches them off.
 
 A shortened sentence can still miss QUEEN's meaning, and QUEEN itself can be wrong, so the full answer is always
 there. When there is nothing to shorten, for example when QUEEN named no clear move, the card says so and shows the
@@ -150,8 +175,13 @@ The full policy is in [PRIVACY.md](PRIVACY.md). In short:
 
 - **Nothing is sent until you click** an ask button. No background calls, no analytics, no ads.
 - **Each click sends** the position (FEN), the moves (SAN) and the generation settings to a QUEEN server. If you saved
-  a Hugging Face token, it is sent too. Nothing else: no username, game link, clock or chat.
+  a Hugging Face token, it is sent too. Nothing else: no username, game link, clock or chat. **See Queen's reply to
+  …** sends one more request of the same kind.
 - **A question the first server can't take is retried once** on a backup server, which then receives the same request. Once a server has accepted a question, it is never sent again.
+- **A question is repeated without a click in two more cases:** while a sleeping server wakes up (after a 30-second
+  countdown you can cancel, twice at most, with the panel open), and when you save a token for a question that ran
+  out of quota.
+- **Guesses and chess-term explanations stay on your device.** A guess is never sent and never saved.
 - **The servers are third parties.** They are community-run Hugging Face Spaces, `boneyland/queen-pawn-8` and
   `hugging-apps/queen-pawn-8`. They are not run by Chess.com, Lichess, Princeton, Hugging Face or this project, and
   the people who run them can see what is sent.
@@ -166,11 +196,13 @@ The full policy is in [PRIVACY.md](PRIVACY.md). In short:
 Ask Queen works without a token. The free servers answer only a few questions per visitor, so sooner or later the
 panel says **The free quota is used up**. A free Hugging Face token raises that limit.
 
-1. In the panel, click **Add a free Hugging Face token** (or click the extension's toolbar icon) to open Settings.
-2. Follow the link to Hugging Face and create a token. Make it **read-only**, just for Ask Queen, with no access to
+1. In the panel, click **Add a free Hugging Face token**. Settings opens at a three-step guide. (The extension's
+   toolbar icon opens Settings too.)
+2. Create a free Hugging Face account, or sign in.
+3. Create a token at `huggingface.co/settings/tokens`. Make it **read-only**, just for Ask Queen, with no access to
    private models or data.
-3. Paste it under **New token** and click **Save token**.
-4. Go back to your game and click **Try again**. No reload is needed.
+4. Paste it under **New token** and click **Save token**. The tab that ran out of quota asks again by itself. No
+   reload is needed.
 
 What to know about the token:
 
@@ -195,7 +227,8 @@ What to know about the token:
 | **The free quota is used up** | The free servers answer only a few questions per visitor. | Add a free Hugging Face token, or try again later. |
 | **Your token was rejected** | The server refused the saved token. | Replace or remove it in Settings. |
 | **Can't reach Queen's server** | The connection failed. | Check your connection, then **Try again**. |
-| **Queen's server is waking up** | Free servers sleep when idle. | Wait a minute or two, then **Try again**. |
+| **Queen's server is waking up** | Free servers sleep when idle. | Wait: the panel asks again after 30 seconds, twice at most. **Try now** asks at once, and **Cancel** stops it. |
+| **Queen can't reply to this move** | The move to answer didn't fit the position that was read. | Click **Back to the position**, then ask again. |
 | **Queen took too long** | No answer within the time limit. | **Try again**, ideally at a quieter time. |
 | **Queen's servers are busy** | Too many questions are queued. | Wait, then **Try again**. If the server says how long, the button counts down. |
 | **Another tab is already asking Queen** | QUEEN answers one question at a time per browser. | Wait for that answer, then **Try again**. |
@@ -251,7 +284,8 @@ The code is plain JavaScript with no build step and no runtime dependencies:
 - `content/chess.js`: chess helpers with no page access, shared with the background.
 - `content/common.js`, `content/lichess.js`, `content/chesscom.js`: read the position from the page.
 - `content/format.js`: shortens QUEEN's answer into the card's short points, on the device.
-- `content/panel.js`: the launcher and the panel, including the answer card.
+- `content/glossary.js`: the chess terms and their one-line explanations.
+- `content/panel.js`: the launcher and the panel, including the answer card and its mini board.
 - `background.js`: the only code that talks to the servers.
 - `options.html`, `options.js`: Settings.
 - `store/`: Chrome Web Store listing material. `docs/`: review notes and the owner's live checks.
@@ -260,7 +294,10 @@ The code is plain JavaScript with no build step and no runtime dependencies:
 
 - **The servers aren't ours.** Both are free community servers (Hugging Face Spaces). They can be slow, out of quota, asleep, changed or gone,
   and nobody has promised otherwise.
-- **QUEEN explains its own move**, not an arbitrary one.
+- **QUEEN explains its own move**, not an arbitrary one. Its reply to your move is also its own move, for the other
+  side.
+- **The glossary is short and literal.** It knows about 40 terms and reads moves from their notation alone, so it
+  can mark a word used in another sense, and it explains each term once per answer.
 - **Answers can be wrong**, cut off, or missing a clear move. The panel labels each case.
 - **The card is a shortened answer.** Its short sentences can lose or bend QUEEN's meaning, and a tidy card doesn't
   make the answer more certain. The number is QUEEN's estimate, not an engine's evaluation.

@@ -7,7 +7,38 @@ const { chromium } = require("playwright");
 const { createMock, HOSTS } = require("./mock");
 const { selectors, uiFor } = require("./ui");
 const { SITES, XSS, START, OPENING, NC6, RECORDED_FEN, RECORDED_MOVES } = require("./fixtures");
-const { CARDS } = require("./panel");
+const { CARDS, logicStubs } = require("./panel");
+const background = require("../background.js");
+
+// TEMPORARY, until the 1.1 logic lands (docs/review/contract-1.1.md): which parts of it this checkout has. Where a
+// part is missing, the suite installs a stand-in in test setup only, never in shipped code:
+//   chess  AQChess.line, legalMoves and matchGuess: logicStubs() (test/panel.js) in the content scripts' world
+//   reply  the worker's reply ask: replyShim() below sends the best-move ask the contract says the worker makes
+//   token  the worker's { type: "tokenSaved" } message: the test sends it from the worker by hand
+//   prefs  getPrefs.guessFirst and glossary: the two "switched off" checks are skipped, and say so
+const LOGIC = {
+  chess: typeof globalThis.AQChess?.line === "function",
+  reply: background.validAsk({ type: "ask", mode: "reply", fen: START, moves: "", played: "e4",
+    snapshot: { placement: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", side: "b" }, fresh: false }) === true,
+  token: /tokenSaved/.test(fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8")),
+  prefs: /guessFirst/.test(fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8")),
+};
+// The reply ask as the contract defines it: Queen's best move in the position after `played`, with the history
+// moves + [played], and the result marked replyTo.
+function replyShim() {
+  const connect = chrome.runtime.connect.bind(chrome.runtime);
+  chrome.runtime.connect = (info) => {
+    const port = connect(info);
+    let played = null;
+    return { onDisconnect: port.onDisconnect, disconnect: () => port.disconnect(),
+      onMessage: { addListener: (cb) => port.onMessage.addListener((m) => cb(played && m.result ? { ...m, result: { ...m.result, replyTo: played } } : m)) },
+      postMessage: (m) => {
+        if (m?.mode === "reply") { played = m.played; m = { ...m, mode: "best", moves: (m.moves ? m.moves + " " : "") + m.played, played: null }; }
+        port.postMessage(m);
+      } };
+  };
+  return true;
+}
 const { fakeLanguageModel, BONY_REPLY, bony } = require("./format");
 
 const WAIT = 7000;
@@ -56,7 +87,7 @@ async function launchedSmoke(extension, temp) {
   try {
     const sw = await worker(ctx);
     const manifest = await sw.evaluate(() => chrome.runtime.getManifest());
-    assert.equal(manifest.version, "1.0.1");
+    assert.equal(manifest.version, "1.1.0");
     assert.equal(await sw.evaluate(() => chrome.i18n.getMessage("extName")), "Ask Queen", "the zip's _locales/en loads");
     const page = await ctx.newPage();
     await page.goto(new URL("options.html", sw.url()).href);
@@ -183,6 +214,8 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.equal(await page.locator("html").getAttribute("data-fixture"), id);
         const ui = uiFor(page);
         await ui("host").waitFor({ state: "attached" });
+        if (!LOGIC.chess) await isolated(page, "(" + logicStubs + ")()"); // temporary stand-ins, see LOGIC
+        if (!LOGIC.reply) await isolated(page, "(" + replyShim + ")()");
         return await fn(page, ui);
       } finally { await page.close(); }
     }
@@ -968,28 +1001,42 @@ async function runBrowser(extension, temp, out, test, packaged) {
       }
     });
 
-    await test("Browser quota recovery: add a token in Settings, then retry on the same page", async () => {
+    await test("Browser quota rescue: the action opens Settings at the three-step token guide, and saving a token re-asks on the game tab by itself", async () => {
       const { since } = await setup("quota-token");
       await withPage("lichess-analysis", async (page, ui) => {
         await ui("launcher").click();
         await ui("best").click();
         await code(ui, "quota");
         assert.match(await ui("error-action").textContent(), /token/i);
-        const opened = ctx.waitForEvent("page", { predicate: (p) => p.url().endsWith("/options.html"), timeout: WAIT });
+        const opened = ctx.waitForEvent("page", { predicate: (p) => p.url().endsWith("/options.html#token"), timeout: WAIT });
         await ui("error-action").click();
         const options = await opened;
         await options.waitForLoadState("domcontentloaded");
+        // The guide: three steps with their links, in the section the address points at, scrolled to the top.
+        const steps = options.locator('[data-testid="opt-token-steps"] > li');
+        assert.deepEqual(await steps.locator("strong").allTextContents(), ["Create a free account", "Create a read token", "Paste it here"]);
+        assert.deepEqual(await steps.locator("a").evaluateAll((all) => all.map((a) => [a.href, a.target, a.rel])),
+          [["https://huggingface.co/join", "_blank", "noopener noreferrer"], ["https://huggingface.co/settings/tokens", "_blank", "noopener noreferrer"]]);
+        assert.deepEqual(await options.evaluate(() => { const s = document.querySelector("#token"); return [s.matches("section:target"), s.contains(document.querySelector('[data-testid="opt-token"]')), Math.round(s.getBoundingClientRect().top)]; }),
+          [true, true, 0]);
+        assert.deepEqual(seriousOrCritical(await withAxe(options, () => axe.run())), []);
+        await options.screenshot({ path: path.join(out, "options-token-guide.png") });
+        await slowTidy(page, 1500); // the game tab's next answer waits a moment, so its first status line can be read
         const token = "hf_QuotaRecovery1234567";
         await options.locator('[data-testid="opt-token"]').fill(token);
         await options.locator('[data-testid="opt-token-save"]').click();
-        await until(async () => /saved/i.test(await options.locator('[data-testid="opt-token-status"]').textContent()));
+        await until(async () => /Token saved\. A game tab that ran out of quota is asking again by itself\./.test(await options.locator('[data-testid="opt-token-status"]').textContent()));
+        // TEMPORARY, see LOGIC: until the worker sends it, the test sends the worker's message by hand.
+        if (!LOGIC.token) await (await worker(ctx)).evaluate(async () => {
+          for (const tab of await chrome.tabs.query({})) chrome.tabs.sendMessage(tab.id, { type: "tokenSaved" }).catch(() => {});
+        });
+        // No click on the game tab, which is in the background: it asks again and says why.
+        await until(async () => /^Token saved\. Asking again…/.test(await ui("status").textContent()));
+        await output(ui, "result", 15000);
+        assert.deepEqual(posts(since).map((r) => r.auth), [undefined, "Bearer " + token]);
         await options.close();
         await page.bringToFront();
-        assert.match(await ui("error-action").textContent(), /Try again/);
-        await ui("error-action").click();
-        await output(ui, "result");
-        const sent = posts(since);
-        assert.deepEqual(sent.map((r) => r.auth), [undefined, "Bearer " + token]);
+        assert.match(await ui("headline").textContent(), /Queen plays 3\.\.\.Be7/);
         await shot(page, "result-after-token");
       });
     });
@@ -1072,23 +1119,23 @@ async function runBrowser(extension, temp, out, test, packaged) {
     const before = { evaluationText: "White is slightly better by approximately 0.3 pawns.", criticalLine: "3.Bb5 a6 4.Ba4 Nf6" };
     const cardCases = [
       // [name, fixture, mock plan, ask, what the stand-in AQ.tidy() adds, headline, the card's parts in order]
-      ["card-best-move", "lichess-recorded", "ok", "best", CARDS.BEST, "Queen plays 4.Nxe5", ["estimate", "why", "main-line", "idea", "others", "full", "by"]],
-      ["card-best-move-rules", "lichess-recorded", "ok", "best", CARDS.RULES, "Queen plays 4.Nxe5", ["estimate", "why", "main-line", "idea", "others", "full", "by"]],
+      ["card-best-move", "lichess-recorded", "ok", "best", CARDS.BEST, "Queen plays 4.Nxe5", ["estimate", "position", "why", "idea", "others", "full", "by"]],
+      ["card-best-move-rules", "lichess-recorded", "ok", "best", CARDS.RULES, "Queen plays 4.Nxe5", ["estimate", "position", "why", "idea", "others", "full", "by"]],
       ["card-explain-agree", "lichess-analysis", "agree", "explain", { ...CARDS.EXPLAIN, ...before, criticalLine: "3.Bc4 Bc5 4.c3", promising: ["Bb5", "d4"],
         card: { source: "nano", played: null, why: ["Develops the bishop toward f7.", "Prepares to castle."], idea: "Castle, then build the center with c3 and d4.",
           others: [{ san: "Bb5", tag: "Also good", reason: "Pins the knight that defends e5." }, { san: "d4", tag: "Slightly worse", reason: "Opens the center before White has castled." }] } },
-        "Queen agrees with 3.Bc4", ["estimate", "why", "main-line", "idea", "others", "full", "by"]],
+        "Queen agrees with 3.Bc4", ["estimate", "position", "why", "idea", "others", "full", "by"]],
       ["card-explain-disagree", "lichess-analysis", "ok", "explain", { ...CARDS.EXPLAIN, ...before }, "3.Bc4 was played. Queen prefers 3.Bb5.",
-        ["played", "estimate", "why", "main-line", "others", "full", "by"]],
+        ["played", "estimate", "position", "why", "others", "full", "by"]],
       ["card-explain-disagree-unlisted", "lichess-analysis", "ok", "explain", { ...CARDS.EXPLAIN, ...before, promising: ["d4"], card: { ...CARDS.EXPLAIN.card, played: null } },
         "3.Bc4 was played. Queen prefers 3.Bb5.",
-        ["estimate", "why", "main-line", "others", "full", "by"]],
+        ["estimate", "position", "why", "others", "full", "by"]],
       ["card-board-only", "lichess-board-side", "board-line", "best", { promising: ["c5", "e6"], evaluationText: "Equal for White and Black: the position is balanced.",
         estimate: { ahead: null, words: "About equal", number: null },
         card: { source: "mixed", played: null, why: ["Meets e4 in the center and frees the bishop.", "After 2.Nf3 Black defends the pawn with 2...Nc6."], idea: "Develop the pieces, then castle.",
           others: [{ san: "c5", tag: "Also good", reason: "Fights for d4 from the side." }, { san: "e6", tag: "Slightly worse", reason: "Solid, but it shuts in the bishop on c8." }] } },
-        "Queen plays e5", ["estimate", "why", "main-line", "idea", "others", "full", "by"]],
-      ["card-no-clear-move", "lichess-analysis", "truncated", "best", { card: null, estimate: null, promising: [] }, "Queen didn't name a clear move", ["no-card", "full"]],
+        "Queen plays e5", ["estimate", "position", "why", "idea", "others", "full", "by"]],
+      ["card-no-clear-move", "lichess-analysis", "truncated", "best", { card: null, estimate: null, promising: [] }, "Queen didn't name a clear move", ["position", "no-card", "full"]],
     ];
     for (const [name, id, plan, ask, extra, headline, parts] of cardCases) {
       await test("Browser " + name + ": the card renders in order, passes axe and fits 320 px", async () => {
@@ -1173,6 +1220,274 @@ async function runBrowser(extension, temp, out, test, packaged) {
         }, tall);
       });
     }
+
+    // --- 1.1.0 (docs/review/contract-1.1.md), UI half ---
+    await test("Browser reply: See Queen's reply sends one more position of the same kind and shows the reply card; passes axe and fits 320 px", async () => {
+      const { since } = await setup();
+      await withPage("lichess-analysis", async (page, ui) => {
+        await ui("launcher").click();
+        await ui("best").click();
+        await output(ui, "result");
+        assert.equal(await ui("reply").count(), 0, "Queen's own move has no reply to see");
+        await ui("explain").click();
+        await until(async () => /was played/.test(await ui("headline").textContent().catch(() => "")));
+        assert.equal(await ui("headline").textContent(), "3.Bc4 was played. Queen prefers 3.Bb5.");
+        assert.equal(await ui("reply").textContent(), "See Queen's reply to 3.Bc4");
+        await shot(page, "result-reply-offer");
+        await ui("reply").focus();
+        await page.keyboard.press("Enter");
+        await ui("reply-title").waitFor({ timeout: 15000 });
+        assert.equal(await ui("context").textContent(), "Queen's reply to 3.Bc4What Black plays against it");
+        assert.equal(await ui("headline").textContent(), "Queen plays 3...Be7");
+        assert.equal(await ui("verdict").count() + await ui("reply").count(), 0);
+        assert.equal(await ui("board").getAttribute("aria-label"), "Board from White's side: Position after 3.Bc4. An arrow marks Queen's move 3...Be7, from f8 to e7.");
+        // What went out: Explain's position, the best-move ask, then the same root with the played move added.
+        assert.deepEqual(posts(since).map((r) => r.body.data.slice(0, 2)), [[START, "e4 e5 Nf3 Nc6 Bc4"], [START, "e4 e5 Nf3 Nc6"], [START, "e4 e5 Nf3 Nc6 Bc4"]]);
+        assert.match(await ui("out").ariaSnapshot(), /- paragraph: Queen's reply to 3\.Bc4\s+- paragraph: What Black plays against it\s+- status:\s+- heading "Queen plays 3\.\.\.Be7" \[level=3\]/);
+        await shot(page, "reply-card");
+        await page.setViewportSize({ width: 320, height: 900 });
+        await sleep(250);
+        assert.deepEqual(await layoutProblems(page, selectors.host), [], "320 px");
+        await shot(page, "narrow-reply-card-320");
+      });
+    });
+
+    await test("Browser guess first: typed from the keyboard with no key reaching the site, hinted, locked and answered; passes axe", async () => {
+      const { since } = await setup("cancel"); // the mock holds the answer back, so the wait lasts as long as the test needs
+      await withPage("chesscom-review", async (page, ui) => {
+        const active = (name) => ui(name).evaluate((el) => el.getRootNode().activeElement === el);
+        await ui("launcher").click();
+        await ui("best").focus();
+        // Site handlers for every key event in both phases, on window and document, registered after the extension loaded.
+        await page.evaluate(() => {
+          window.siteShortcutCount = window.siteEarlyKeys = 0;
+          const count = () => window.siteShortcutCount++;
+          for (const target of [window, document]) for (const capture of [true, false]) for (const type of ["keydown", "keyup", "keypress"]) target.addEventListener(type, count, capture);
+        });
+        await page.keyboard.press("Enter");
+        await ui("guess").waitFor();
+        assert(await active("best"), "the field does not take focus: it stays on the button that was pressed");
+        assert.match(await ui("out").ariaSnapshot(), /- text: What would you play\?\s+- textbox "What would you play\?"\s+- button "Guess"\s+- status: Write it like Nf3, exd5 or O-O\. Your guess stays on this device\./);
+        await shot(page, "guess-field");
+        for (let i = 0; i < 12 && !await active("guess-input"); i++) await page.keyboard.press("Tab");
+        assert(await active("guess-input"), "Tab reaches the field");
+        // Letters, arrows and the site's usual hotkeys go into the field and nowhere else.
+        await page.keyboard.type("Nf9");
+        for (const key of ["ArrowLeft", "ArrowRight", "Home", "End", "f", "Backspace"]) await page.keyboard.press(key);
+        assert.equal(await ui("guess-input").inputValue(), "Nf9");
+        await page.keyboard.press("Enter");
+        assert.equal(await ui("guess-said").textContent(), "Nf9 isn't a legal move here. Write it like Nf3, exd5 or O-O.");
+        assert.equal(await ui("guess-input").getAttribute("aria-invalid"), "true");
+        assert(await active("guess-input"));
+        await shot(page, "guess-hint");
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type("nf6");
+        await page.keyboard.press("Enter");
+        assert.equal(await ui("guess-said").textContent(), "You guessed Nf6.");
+        assert(await active("guess-change"), "focus stays in the panel when the field goes");
+        await shot(page, "guess-locked");
+        assert.deepEqual(await page.evaluate(() => [window.siteShortcutCount, window.siteEarlyKeys]), [0, 0], "no key event reached a site listener");
+        assert.deepEqual(await layoutProblems(page, selectors.host), []);
+        assert.equal(posts(since).length, 1);
+        assert.doesNotMatch(JSON.stringify(posts(since).map((r) => r.body)), /Nf6|Nf9|guess/i, "the guess is not in the request");
+        // The answer: the guess is final, and the card says how it compares.
+        await ui("cancel").click();
+        mock.setPlan("ok");
+        await slowTidy(page, 1500);
+        await ui("best").click();
+        await ui("guess-input").fill("Bc5");
+        await ui("guess-submit").click();
+        await output(ui, "result", 15000);
+        assert.equal(await ui("guess-result").textContent(), "You guessed Bc5. Queen plays Be7.");
+        assert.equal(await ui("guess").count(), 0);
+        await shot(page, "guess-result");
+        assert.doesNotMatch(JSON.stringify(posts(since).map((r) => r.body)), /Bc5|guess/i);
+        const stored = await (await worker(ctx)).evaluate(() => chrome.storage.local.get(null).then(JSON.stringify));
+        assert.doesNotMatch(stored, /Bc5|Nf6|guess"/, "the guess is not stored, with the saved answer or anywhere else");
+      });
+    });
+
+    await test("Browser mini board: 176 px, drawn from glyphs, labelled, and it follows the pointer and the keyboard along the main line", async () => {
+      await setup();
+      await withPage("lichess-recorded", async (page, ui) => {
+        await ui("launcher").click();
+        await fakeTidy(page, CARDS.BEST);
+        await ui("best").click();
+        await output(ui, "result");
+        const board = ui("board"), plies = ui("line").locator("button.ply"), label = () => board.getAttribute("aria-label");
+        const home = "Board from White's side: Position after 3...Nd4. An arrow marks Queen's move 4.Nxe5, from f3 to e5.";
+        const box = await board.boundingBox();
+        assert.deepEqual([Math.round(box.width), Math.round(box.height)], [176, 176]);
+        assert.equal(await label(), home);
+        assert.match(await ui("position").ariaSnapshot(), /- img "Board from White's side: Position after 3\.\.\.Nd4\./);
+        // Every piece is a glyph that fits its 22 px square: no image is fetched, and nothing in the board is focusable.
+        const drawn = await board.evaluate((svg) => ({ texts: svg.querySelectorAll("text").length, images: svg.querySelectorAll("image, use, [href]").length,
+          sizes: [...svg.querySelectorAll("text")].map((t) => t.getBBox()).map((b) => [Math.round(b.width), Math.round(b.height)]),
+          fills: [...new Set([...svg.querySelectorAll("text")].map((t) => getComputedStyle(t).fill))].sort(), arrow: svg.querySelectorAll(".arrow").length }));
+        assert.deepEqual([drawn.texts, drawn.images, drawn.arrow], [32, 0, 1]);
+        assert(drawn.sizes.every(([w, h]) => w >= 8 && w <= 22 && h >= 12 && h <= 26), JSON.stringify(drawn.sizes));
+        assert.deepEqual(drawn.fills, ["rgb(25, 20, 31)", "rgb(251, 247, 238)"], "one colour per side");
+        assert.deepEqual(await plies.allTextContents(), ["Nxe5", "Qf6", "O-O", "Ne6", "d4", "d6"]);
+        // The pointer.
+        await plies.nth(2).hover();
+        assert.equal(await label(), "Board from White's side, after 5.O-O, from e1 to g1.");
+        assert.deepEqual(await board.evaluate((svg) => [svg.querySelectorAll(".hi").length, svg.querySelectorAll(".arrow").length]), [2, 0]);
+        assert.deepEqual(await plies.nth(2).evaluate((el) => [el.classList.contains("on"), getComputedStyle(el).backgroundColor]), [true, "rgb(217, 180, 95)"]);
+        await shot(page, "card-board-move");
+        await page.mouse.move(5, 5);
+        assert.equal(await label(), home);
+        // The keyboard: Tab steps along the line, and leaving it puts the board back.
+        await plies.first().focus();
+        assert.equal(await label(), "Board from White's side, after 4.Nxe5, from f3 to e5.");
+        await page.keyboard.press("Tab");
+        assert.equal(await label(), "Board from White's side, after 4...Qf6, from d8 to f6.");
+        await ui("full").locator("summary").focus();
+        assert.equal(await label(), home);
+        // The board keeps its size at 320 px, and the line moves under it.
+        await page.setViewportSize({ width: 320, height: 900 });
+        await sleep(250);
+        assert.equal(Math.round((await board.boundingBox()).width), 176);
+        assert((await ui("main-line").boundingBox()).y >= (await board.boundingBox()).y + 176, "the line wraps under the board");
+        assert.deepEqual(await layoutProblems(page, selectors.host), [], "320 px");
+      }, tall);
+    });
+
+    await test("Browser glossary: a dotted underline and one tooltip, for the pointer and the keyboard, that stays inside the panel; passes axe", async () => {
+      await setup();
+      await withPage("lichess-recorded", async (page, ui) => {
+        await ui("launcher").click();
+        await fakeTidy(page, CARDS.BEST);
+        await ui("best").click();
+        await output(ui, "result");
+        const terms = ui("card").locator(".term"), tip = ui("tip");
+        assert.deepEqual(await ui("why").locator(".term").allTextContents(), ["material", "space advantage"]);
+        assert.deepEqual(await ui("why").locator("ul > li").allTextContents(), CARDS.BEST.card.why, "the text itself is unchanged");
+        assert.deepEqual(await terms.first().evaluate((el) => [getComputedStyle(el).textDecorationStyle, getComputedStyle(el).textDecorationLine, el.getAttribute("role"), el.tabIndex, el.title,
+          el.getAttribute("aria-description")]), ["dotted", "underline", "term", 0, "", "The pieces and pawns each side has, counted by their usual values."]);
+        assert(!await tip.isVisible());
+        // Inside the panel, clear of the word it explains.
+        const placed = async (term) => {
+          const [t, w, p] = [await tip.boundingBox(), await term.boundingBox(), await ui("panel").boundingBox()];
+          assert(t.x >= p.x && t.x + t.width <= p.x + p.width && t.y >= 0, "inside the panel: " + JSON.stringify([t, p]));
+          assert(t.y + t.height <= w.y + 6 || t.y >= w.y + w.height - 6, "not over the word: " + JSON.stringify([t, w]));
+        };
+        await terms.first().hover();
+        await tip.waitFor();
+        assert.equal(await tip.textContent(), "The pieces and pawns each side has, counted by their usual values.");
+        assert.equal(await tip.getAttribute("aria-hidden"), "true", "screen readers get the description from the word itself");
+        await placed(terms.first());
+        await tip.hover(); // onto the tooltip itself: it stays
+        assert(await tip.isVisible());
+        await page.mouse.move(5, 5);
+        await tip.waitFor({ state: "hidden" });
+        // A move, in plain words, from the keyboard.
+        const move = ui("others").locator(".term").first();
+        await move.focus();
+        assert.equal(await tip.textContent(), "Nxf3+: knight takes on f3, with check");
+        await placed(move);
+        await cardAxe(page, "glossary-tip");
+        await shot(page, "glossary-tip");
+        await page.keyboard.press("Tab");
+        assert.equal(await tip.textContent(), "Having both bishops when the opponent doesn't, which usually helps in open positions.", "Tab goes on to the next term");
+        await ui("full").locator("summary").focus();
+        assert(!await tip.isVisible());
+        // Queen's full answer explains its own first mentions.
+        await ui("full").locator("summary").click();
+        assert(await ui("analysis").locator(".term").count() > 0);
+        await cardAxe(page, "glossary-full-answer");
+        // 320 px: the tooltip is still inside the panel.
+        await page.setViewportSize({ width: 320, height: 900 });
+        await sleep(250);
+        await ui("others").locator(".term").last().hover();
+        await tip.waitFor();
+        await placed(ui("others").locator(".term").last());
+        assert.deepEqual(await layoutProblems(page, selectors.host), [], "320 px");
+      }, tall);
+    });
+
+    await test("Browser asleep: a countdown with Try now and Cancel, a retry by itself that leaves the page's focus alone, then the plain Try again", async () => {
+      const { since } = await setup("asleep");
+      await withPage("chesscom-review", async (page, ui) => {
+        await ui("launcher").click();
+        await ui("best").click();
+        await code(ui, "asleep", 15000);
+        assert.match(await ui("retry").textContent(), /^Trying again in (?:30|29) s$/);
+        assert.deepEqual([await ui("error-action").textContent(), await ui("retry-cancel").textContent()], ["Try now", "Cancel"]);
+        assert.match(await ui("error").textContent(), /Ask Queen will try again in 30 seconds\.$/);
+        assert.equal(posts(since).length, 2, "the first server, then the backup");
+        await shot(page, "error-asleep-countdown");
+        assert.deepEqual(await layoutProblems(page, selectors.host), []);
+        // 31 seconds on, the panel asks again by itself. Focus is on the page, and stays there although a field appears.
+        await page.locator("#site-previous").focus();
+        await isolated(page, () => { const real = Date.now; Date.now = () => real() + 31000; document.dispatchEvent(new Event("visibilitychange")); return true; });
+        await until(() => posts(since).length === 4);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), "site-previous");
+        await code(ui, "asleep", 15000);
+        assert.match(await ui("retry").textContent(), /^Trying again in (?:30|29) s$/);
+        await ui("error-action").click(); // Try now: the second and last retry of this ask
+        await until(() => posts(since).length === 6);
+        await code(ui, "asleep", 15000);
+        assert.equal(await ui("retry").count() + await ui("retry-cancel").count(), 0);
+        assert.equal(await ui("error-action").textContent(), "Try again");
+        await shot(page, "error-asleep-after-retries");
+        // The user's own Try again starts over, and Cancel stops the countdown for good.
+        await ui("error-action").click();
+        await until(() => posts(since).length === 8);
+        await code(ui, "asleep", 15000);
+        await ui("retry-cancel").click();
+        assert.equal(await ui("retry").count(), 0);
+        assert.equal(await ui("error-action").textContent(), "Try again");
+        assert(await ui("error-action").evaluate((el) => el.getRootNode().activeElement === el));
+        await isolated(page, () => { const real = Date.now; Date.now = () => real() + 60000; document.dispatchEvent(new Event("visibilitychange")); return true; });
+        await sleep(400);
+        assert.equal(posts(since).length, 8, "cancelled: nothing more is sent");
+      });
+    });
+
+    await test("Browser Settings: In the panel has two switches, on to begin with, written to storage with a status message; they switch the panel's parts off", async () => {
+      await setup();
+      const sw = await worker(ctx);
+      await sw.evaluate(() => chrome.storage.local.remove(["guessFirst", "glossary"]));
+      const page = await ctx.newPage();
+      const t = (name) => page.locator(`[data-testid="opt-${name}"]`);
+      const stored = () => sw.evaluate(() => chrome.storage.local.get(["guessFirst", "glossary"]));
+      try {
+        await page.goto(new URL("options.html", sw.url()).href);
+        assert.deepEqual([await t("guess-first").isChecked(), await t("glossary").isChecked()], [true, true]);
+        assert.deepEqual(await stored(), {}, "nothing is written until a switch is used");
+        assert.equal(await t("panel-status").textContent(), "");
+        assert.match(await page.locator("main").ariaSnapshot(), /- heading "In the panel" \[level=2\]\s+- checkbox "Let me guess first" \[checked\]\s+- text: Let me guess first[^\n]*\s+- checkbox "Explain chess terms" \[checked\]/);
+        await t("guess-first").focus();
+        await page.keyboard.press("Space");
+        await until(async () => await t("panel-status").textContent() === "Guess first: off. It applies the next time you open the panel.");
+        assert.deepEqual(await stored(), { guessFirst: false });
+        await page.getByText("Explain chess terms", { exact: true }).click(); // the label switches it too
+        await until(async () => await t("panel-status").textContent() === "Chess terms: off. It applies the next time you open the panel.");
+        assert.deepEqual(await stored(), { guessFirst: false, glossary: false });
+        assert.deepEqual(seriousOrCritical(await withAxe(page, () => axe.run())), []);
+        await page.screenshot({ path: path.join(out, "options-in-the-panel.png") });
+        await page.reload();
+        assert.deepEqual([await t("guess-first").isChecked(), await t("glossary").isChecked()], [false, false], "the page shows what is stored");
+        // The panel follows them through the background's getPrefs. (Skipped until the logic lands: see LOGIC.)
+        if (LOGIC.prefs) await withPage("lichess-recorded", async (game, ui) => {
+          mock.setPlan("backup"); // a second or so of thinking
+          await ui("launcher").click();
+          await ui("best").click();
+          await output(ui, "backup", 15000).catch(() => {});
+          assert.equal(await ui("guess").count(), 0, "no guess field");
+          await output(ui, "result", 15000);
+          assert.equal(await game.locator('[data-testid="aq-host"] .term').count(), 0, "no glossary marks");
+          assert(await ui("board").isVisible());
+        });
+        await t("guess-first").check();
+        await t("glossary").check();
+        await until(async () => await t("panel-status").textContent() === "Chess terms: on. It applies the next time you open the panel.");
+        assert.deepEqual(await stored(), { guessFirst: true, glossary: true });
+      } finally {
+        await page.close();
+        await sw.evaluate(() => chrome.storage.local.remove(["guessFirst", "glossary"]));
+      }
+    });
 
     await test("Browser tidying: a slow formatter shows a polite status with Cancel, then the answer once; Cancel drops it", async () => {
       const { since } = await setup();

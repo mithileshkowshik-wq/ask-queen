@@ -86,3 +86,25 @@ Confirmed by: ____________________ Date: ____________________
 - [ ] Once the item is published, open the review link from a real install
       (`https://chromewebstore.google.com/detail/<the item's ID>/reviews`). It is built from the installed
       extension's own ID, so in an unpacked build it leads nowhere.
+
+## 9. Uploading 1.1.0
+
+**Upload 1.1.0 only after 1.0.1 is live.** Each version is then reviewed on its own, and the 1.0.1 review is not
+disturbed by a second, larger upload.
+
+- [ ] Confirm 1.0.1 shows as published in the dashboard and installs from the store.
+- [ ] `manifest.json` already says 1.1.0. Run the tests (`cd test && npm test`), then build the zip with
+      `sh scripts/package.sh`, which writes `dist/ask-queen-1.1.0.zip`.
+- [ ] Permissions are unchanged (still `storage` and the two server addresses), so Chrome shows users no new
+      permission prompt and `store/permissions.md` needs no edit. The new content script, `content/glossary.js`,
+      runs on the same two sites.
+- [ ] Listing tab: paste the description from `store/listing.md` again. It adds the reply ask, guess first, the mini
+      board and chess terms.
+- [ ] Privacy practices tab: paste `store/data-use.md` again. The answers in its table are unchanged. It now says
+      that a reply ask sends the same data, when a question is repeated without a click, and that guesses and
+      chess-term explanations stay on the device.
+- [ ] Test instructions: paste `store/reviewer-instructions.md` again. It now mentions the countdown on "Queen's
+      server is waking up" and that a saved token asks again by itself.
+- [ ] Render the screenshots again with `node store/make-screenshots.js` and upload them: the answer card now has
+      the mini board. Do this on the merged 1.1.0 build, not before.
+- [ ] `PRIVACY.md` on the default branch must be the 1.1.0 text before the upload, because the listing links to it.

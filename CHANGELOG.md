@@ -3,6 +3,41 @@
 All notable changes to Ask Queen. Versions follow [semantic versioning](https://semver.org/), and the version here
 matches `manifest.json` and the name of the packaged zip.
 
+## 1.1.0 (2026-11-28)
+
+No new permissions. One new kind of ask, which sends the same data as the others.
+
+### Added
+
+- **Queen's reply to your move.** When Queen would have played a different move, the answer has a button, **See
+  Queen's reply to 14...Nf6**. It asks for Queen's move in the position after the move that was played, so you see
+  what the move allows. Queen still doesn't grade the move: the card is titled "Queen's reply to 14...Nf6" and shows
+  what the other side plays against it.
+- **Guess first.** While Queen is thinking about its own move, the panel asks "What would you play?" The move you
+  type is checked against the legal moves on your device, and the answer says whether Queen plays it too. A guess is
+  never sent and never saved.
+- **A mini board in the answer.** The position Queen analysed, with an arrow for its move. Point at a move in the
+  main line, or tab to it, and the board shows the position after that move. The board is drawn by the extension:
+  there are no image files.
+- **Chess terms explained.** Words such as fork, pin and outpost, and moves such as Nxe5, get a dotted underline in
+  Queen's text. Point at one, or tab to it, for one plain line: "Nxe5: knight takes on e5". Each is marked the first
+  time it appears in the card and in the full answer.
+- **A token guide in Settings.** **Add a free Hugging Face token** now opens Settings at a three-step guide: create a
+  free account, create a read token, paste it.
+- **Settings: In the panel.** Two switches, **Let me guess first** and **Explain chess terms**. Both are on to begin
+  with.
+
+### Changed
+
+- **A saved token asks again by itself.** If a question ran out of quota and you then save a token in Settings, the
+  tab that asked sends the question again. Before, you had to go back and click **Try again**.
+- **A sleeping server is retried for you.** "Queen's server is waking up" now counts down 30 seconds and asks again,
+  with **Try now** and **Cancel**. It does this twice at most for one question, and only while the panel is open and
+  its tab is showing. After that, the plain **Try again** is back.
+- **The card's order.** The main line now sits beside the board, above the reasons.
+- **The privacy policy** covers the reply ask, the two automatic repeats above, and says that guesses and chess-term
+  explanations stay on the device.
+
 ## 1.0.1 (2026-11-28)
 
 ### Added

@@ -562,7 +562,7 @@ function startExtension() {
         await clearAnswers();
         return { ok: true, cleared };
       }
-      if (msg.type === "openOptions") return chrome.runtime.openOptionsPage();
+      if (msg.type === "openOptions") return msg.hash === "token" ? void chrome.tabs.create({ url: chrome.runtime.getURL("options.html#token") }) : chrome.runtime.openOptionsPage(); // openOptionsPage takes no hash
       if (msg.type === "guard") {
         const { token } = await chrome.storage.local.get("token");
         return guardFields(msg.result, /^hf_[A-Za-z0-9]+$/.test(token) ? token : null);

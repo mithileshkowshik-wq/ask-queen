@@ -27,9 +27,14 @@ After a game on chess.com or lichess, click a move, then click Ask Queen. The ex
 WHAT YOU CAN ASK
 • "Would Queen play 14...Nf6?" QUEEN analyses the position before the move you clicked. If it would play the same move, it explains why. If not, it shows its own move and the reasons for it.
 • "Queen's move for White." What QUEEN would play next in the position on the board.
+• "See Queen's reply to 14...Nf6." When QUEEN prefers another move, ask what it would play against yours.
 • The answer is a short card: QUEEN's move, its estimate, the main line and a few short reasons, with QUEEN's full text one click away. The short text is written on your device, by Chrome's built-in AI when it is available, and nothing extra is sent.
 
+• The card has a small board with QUEEN's move marked. Point at a move in the main line to see the position after it.
+• Chess terms such as fork or outpost, and moves such as Nxe5, have a one-line explanation in plain words.
+
 WHILE YOU WAIT, AND AFTER
+• Guess first: the panel asks what you would play, then tells you whether QUEEN plays the same move. Your guess stays on your device.
 • Close the panel and keep looking at your game. The question keeps running, and the Ask Queen button says when the answer is ready.
 • Every answer has a link that opens its position in lichess analysis, so you can check it with an engine.
 • Answers are kept on your device for up to 30 days, so the same question opens at once. You can clear them in Settings.
@@ -44,13 +49,13 @@ Ask Queen is for games that are over. It does not appear during games in progres
 
 LIMITS, STATED PLAINLY
 • Answers can be wrong. QUEEN is a language model, not an engine. Check anything important with an engine.
-• QUEEN explains its own move. It can't judge an arbitrary move, so when it disagrees with the move played, the explanation is for QUEEN's move.
-• The servers are free and run by volunteers. They can be slow (15 to 60 seconds is normal), out of quota, or unavailable. A free Hugging Face token raises the quota, and Settings explains how.
+• QUEEN explains its own move. It can't judge an arbitrary move, so when it disagrees with the move played, the explanation is for QUEEN's move. Its reply to your move is its own move too, for the other side.
+• The servers are free and run by volunteers. They can be slow (15 to 60 seconds is normal), out of quota, or unavailable. A free Hugging Face token raises the quota, and Settings explains how in three steps. A sleeping server is asked again for you after a short countdown.
 • Standard chess only. No Chess960 or other variants.
 • Off during games.
 
 PRIVACY
-Nothing is sent until you click. A click sends the position, its moves and, if you added one, your Hugging Face token to a community-run QUEEN server on Hugging Face. If that server can't take the question, the same request is sent once to a backup server. No username, game link, clock or chat. No analytics and no ads. The servers are third parties and are named in the extension and in the privacy policy. Saved answers stay in your browser. The lichess link is an ordinary link: lichess.org gets the position only if you click it.
+Nothing is sent until you click. A click sends the position, its moves and, if you added one, your Hugging Face token to a community-run QUEEN server on Hugging Face. If that server can't take the question, the same request is sent once to a backup server. A question to a sleeping server is repeated after a countdown you can cancel. No username, game link, clock or chat. Guesses and chess-term explanations never leave your device. No analytics and no ads. The servers are third parties and are named in the extension and in the privacy policy. Saved answers stay in your browser. The lichess link is an ordinary link: lichess.org gets the position only if you click it.
 
 Unofficial. Not affiliated with or endorsed by Chess.com, Lichess, Princeton NLP or Hugging Face.
 ```

@@ -15,7 +15,7 @@ changes, change the other.
 | Location | No | The extension does not read or send location. As with any web request, the QUEEN server sees the user's IP address. |
 | Web history | No | Page addresses are not collected or sent. |
 | User activity | No | No clicks, keystrokes or browsing behaviour are logged or sent. |
-| **Website content** | **Yes** | The chess position and move list shown on chess.com or lichess.org. They are read inside the browser to label the buttons, and sent only when the user clicks an ask button: to the QUEEN server tried first and, if that attempt fails with a temporary error, once to the backup server. |
+| **Website content** | **Yes** | The chess position and move list shown on chess.com or lichess.org. They are read inside the browser to label the buttons, and sent only when the user clicks an ask button: to the QUEEN server tried first and, if that attempt fails with a temporary error, once to the backup server. "See Queen's reply to …" (1.1.0) is one more ask button and sends the same data, with the played move added to the moves. |
 
 ## Who receives it
 
@@ -31,6 +31,14 @@ only with a separate opt-in for that exact address, and saving a different addre
 
 These transfers are the extension's single purpose and are disclosed in the first-use notice, in Settings and in the
 privacy policy.
+
+A question the user has asked is sent again without another click in two cases (1.1.0). It is the same request to
+the same servers, and nothing new is collected:
+
+- the answer was "Queen's server is waking up": the panel counts down 30 seconds and asks again, at most twice, only
+  while the panel is open and its tab is visible. The user can cancel the countdown.
+- the answer was "The free quota is used up" and the user then saves a token in Settings: the tab that asked sends
+  the question again, with the token.
 
 ## Links the user can click
 
@@ -65,6 +73,11 @@ After a QUEEN server answers, the extension shortens the answer into a few point
 built-in on-device model (the Prompt API, Gemini Nano) when Chrome already has it, and its own fixed rules otherwise.
 This step makes no request and sends nothing, so it adds no data category and no recipient to the answers above, and
 it needs no permission. The model is given the answer as the panel shows it, never the token.
+
+Two more things run only in the browser (1.1.0). A move the user guesses while waiting is checked against the legal
+moves by the extension's own code: it is never sent and never stored. Chess terms and moves in the answer get a
+one-line explanation from a fixed list shipped in the extension: nothing is looked up. Neither adds a data category
+or a recipient. Two on/off settings for them are stored on the device with the other preferences.
 
 The extension never starts the model download on its own. Settings has a Download button; if the user clicks it,
 Chrome downloads its own model from Google, and nothing from the extension is part of that download.

@@ -33,20 +33,21 @@ async function staticTests(temp) {
   const manifest = require("../manifest.json");
   await test("Manifest is MV3 with exactly the two built-in HTTPS grants and optional Space origins", () => {
     assert.equal(manifest.manifest_version, 3);
-    assert.equal(manifest.version, "1.0.1");
+    assert.equal(manifest.version, "1.1.0");
     assert.equal(manifest.homepage_url, "https://github.com/mithileshkowshik-wq/ask-queen");
     assert.match(manifest.minimum_chrome_version, /^\d+$/);
     assert.deepEqual(manifest.permissions, ["storage"]);
     assert.deepEqual(manifest.host_permissions, ["https://boneyland-queen-pawn-8.hf.space/*", "https://hugging-apps-queen-pawn-8.hf.space/*"]);
     assert.deepEqual(manifest.optional_host_permissions, ["https://*.hf.space/*"]);
     // A document_start key guard, then the main scripts at document_idle with chess.js first and panel.js last.
+    // 1.1.0 adds a content script and nothing else: no permission, no host.
     const [guard, main] = manifest.content_scripts;
     assert.equal(manifest.content_scripts.length, 2);
     assert.deepEqual(guard, { matches: main.matches, js: ["content/keyguard.js"], run_at: "document_start" });
     assert.deepEqual(main.matches, ["https://www.chess.com/*", "https://lichess.org/*"]);
     assert.notEqual(main.all_frames, true);
     assert.equal(main.js[0], "content/chess.js");
-    assert.equal(main.js.at(-1), "content/panel.js");
+    assert.deepEqual(main.js.slice(-2), ["content/glossary.js", "content/panel.js"]); // the glossary loads before the panel that uses it
     assert.equal("web_accessible_resources" in manifest, false);
     assert.equal("externally_connectable" in manifest, false);
     assert.deepEqual(Object.keys(manifest.icons), ["16", "32", "48", "128"]);

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "default_locale": "en",
   "description": "__MSG_extDescription__",
   "icons": {
@@ -52,6 +52,7 @@
         "content/lichess.js",
         "content/chesscom.js",
         "content/format.js",
+        "content/glossary.js",
         "content/panel.js"
       ],
       "run_at": "document_idle"

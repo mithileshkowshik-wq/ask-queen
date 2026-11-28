@@ -14,7 +14,7 @@
     host.addEventListener(type, onKey);
   }
 
-  const C = globalThis.AQChess;
+  const C = globalThis.AQChess, G = globalThis.AQGlossary;
   const PRIVACY_URL = "https://github.com/mithileshkowshik-wq/ask-queen/blob/main/PRIVACY.md";
   const LICHESS = "https://lichess.org/analysis/standard/";
   const CSS = `
@@ -32,7 +32,8 @@
   border: 1px solid var(--edge); -webkit-font-smoothing: antialiased; text-align: left;
 }
 .left { right: auto; left: 16px; }
-button { font: inherit; color: inherit; cursor: pointer; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 .fab {
@@ -94,6 +95,19 @@ h3 { font: 500 21px/1.25 var(--serif); overflow-wrap: anywhere; }
 .timer { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .timer:empty { display: none; }
 .lead { font-weight: 600; }
+.kicker { color: var(--gold); font-size: 13px; font-weight: 600; }
+
+/* Guess first: a quiet box under the wait, in the same family as Queen's note on a played move */
+.guess { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--raise); }
+.guess label { font-size: 13px; font-weight: 600; }
+.guess .btn { flex: none; background: var(--ink); }
+.field { flex: 1 1 120px; min-width: 0; min-height: 36px; padding: 0 11px; border: 1px solid var(--edge); border-radius: 9px; background: var(--ink); font: 16px/1 var(--serif); }
+.field::placeholder { color: var(--dim); opacity: .7; }
+.field[aria-invalid="true"] { border-color: var(--amber); }
+.guess .sub { font-size: 12px; line-height: 1.45; }
+.guess .sub.bad { color: var(--amber); }
+.guess .sub.done { color: var(--ivory); font-size: 13px; }
+.retry { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 .caveat { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 3px solid var(--amber); color: var(--amber); font-size: 13px; }
 .md { line-height: 1.6; overflow-wrap: anywhere; }
@@ -121,6 +135,29 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
 .moves { font: 15px/1.7 var(--serif); }
 .moves span { display: inline-block; margin-right: 8px; white-space: nowrap; } /* a move number never wraps away from its moves */
 .moves b { color: var(--gold); font-weight: 600; }
+.ply { margin: 0 -1px; padding: 0 2px; border: 0; border-radius: 4px; background: none; }
+.ply:hover { background: var(--line); }
+.ply.on, .ply.on b { background: var(--gold); color: var(--gold-ink); }
+
+/* The mini board: the asked position beside its main line. Lavender squares from the panel's own palette, filled
+   glyphs coloured per side, a gold arrow for Queen's move and gold squares for a move played from the line. */
+.pos { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 14px; }
+.pos > :not(svg) { flex: 1 1 110px; min-width: 0; }
+.board { flex: none; width: 176px; height: 176px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); user-select: none; }
+.board .lt { fill: #c5bdd0; }
+.board .dk { fill: #8a7e9d; }
+.board .hi { fill: var(--gold); opacity: .72; }
+.board text { font: 18px/1 "Apple Symbols", "Segoe UI Symbol", "Noto Sans Symbols2", "DejaVu Sans", sans-serif; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke-linejoin: round; }
+.board .pw { fill: #fbf7ee; stroke: #19141f; stroke-width: 1.3px; }
+.board .pb { fill: #19141f; stroke: rgba(251, 247, 238, .38); stroke-width: .9px; }
+.board .arrow { fill: var(--gold); stroke: var(--gold-ink); stroke-width: 1px; stroke-linejoin: round; opacity: .93; }
+.hint { margin-top: 6px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+
+/* Glossary: a dotted underline, and one tooltip that follows the pointer or the keyboard focus */
+.term { border-radius: 3px; text-decoration: underline dotted var(--edge); text-underline-offset: 3px; cursor: help; }
+.term:hover, .term:focus-visible { text-decoration-color: var(--gold); }
+.tip { position: fixed; z-index: 1; width: max-content; max-width: 250px; padding: 5px 0; }
+.tip p { padding: 7px 10px; border: 1px solid var(--edge); border-radius: 8px; background: var(--raise); box-shadow: 0 6px 18px rgba(8, 4, 12, .5); font-size: 12.5px; line-height: 1.4; }
 .cands { display: flex; flex-direction: column; gap: 10px; padding: 0; list-style: none; }
 .cand > div, .played > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .cand p, .played p { font-size: 13.5px; line-height: 1.45; }
@@ -131,6 +168,8 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
 .played { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--raise); }
 .played h4 { margin: 0; }
 .played p { margin-top: 4px; }
+.played .row { margin-top: 10px; }
+.played .btn { background: var(--ink); }
 .full { padding-top: 12px; border-top: 1px solid var(--line); }
 .full .md { margin-top: 8px; font-size: 13.5px; }
 .note { margin-top: -8px; color: var(--dim); font-size: 12px; line-height: 1.45; }
@@ -144,7 +183,10 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   .fab, .panel, .btn, .icon { border: 1px solid ButtonText; }
   .btn.on, .btn.primary { border-width: 3px; }
   .disc, .rank { display: none; }
-  .chip, .tag, .played { border: 1px solid CanvasText; }
+  .chip, .tag, .played, .guess, .tip p { border: 1px solid CanvasText; }
+  .field { border: 1px solid ButtonText; }
+  .board { forced-color-adjust: none; } /* a picture: the two sides keep their own colours */
+  .ply.on, .ply.on b { background: Highlight; color: HighlightText; }
 }
 `;
 
@@ -160,13 +202,14 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   };
   // code: [headline, one sentence, the one primary action, what the action does]
   const ERRORS = {
-    quota: ["The free quota is used up", "Queen's free servers answer only a few questions per visitor, and a free Hugging Face token raises that limit.", "Add a free Hugging Face token", "settings"],
-    token_rejected: ["Your token was rejected", "The server refused the Hugging Face token saved in Settings, so replace it or remove it.", "Open Settings", "settings"],
+    quota: ["The free quota is used up", "Queen's free servers answer only a few questions per visitor, and a free Hugging Face token raises that limit.", "Add a free Hugging Face token", "token"],
+    token_rejected: ["Your token was rejected", "The server refused the Hugging Face token saved in Settings, so replace it or remove it.", "Open Settings", "token"],
     unreachable: ["Can't reach Queen's server", "The connection failed before an answer arrived.", "Try again", "retry"],
     asleep: ["Queen's server is waking up", "Free servers sleep when nobody is asking and take a minute or two to start.", "Try again", "retry"],
     timeout: ["Queen took too long", "No answer arrived in time, which happens when the free servers are busy.", "Try again", "retry"],
     busy: ["Queen's servers are busy", "Too many questions are waiting right now, so give it a minute.", "Try again", "retry"],
     game_over: ["The game is over here", "This position is checkmate or stalemate, so there is no move to find.", "Back to the position", "dismiss"],
+    bad_request: ["Queen can't reply to this move", "The move doesn't fit the position read from the page, so nothing was sent.", "Back to the position", "dismiss"],
     bad_response: ["The server's format changed", "Check for an update to Ask Queen.", "Try the other server", "other"],
     cancelled: ["The question was stopped", "It ended before Queen answered.", "Try again", "retry"],
     extension_reloaded: ["Ask Queen was updated", "This tab is still running the old version, which no longer works.", "Reload this page", "reload"],
@@ -203,14 +246,25 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   // holds only p, ul, ol, li[value], h4, strong, em and code. Model text enters the page through text() and
   // nowhere else, so nothing in it can become markup: this file has no HTML-parsing sink.
   const text = (s) => document.createTextNode(s);
+  // The glossary (content/glossary.js) cuts Queen's text at chess terms and moves. Each piece still enters through
+  // text(); a term or move is wrapped in a span that carries its plain-words explanation, the first time it appears.
+  let seen = null; // the terms explained so far in the text being built; null: the glossary is off
+  const tips = new WeakMap(); // term span -> the tooltip's text
+  const words = (s) => (!seen ? [text(s)] : G.split(s, seen).map((part) => {
+    if (typeof part === "string") return text(part);
+    const el = h("span", { className: "term", role: "term", tabIndex: 0, "aria-description": part.tip }, text(part.text));
+    tips.set(el, part.san ? `${part.text}: ${part.tip}` : part.tip);
+    return el;
+  }));
   const inline = (s) => { // a loop, not recursion along the line, so a very long paragraph can't overflow the stack
     const out = [], mark = /`([^`]+)`|\*\*(.+?)\*\*|(?<![*\w])\*(?!\s)([^*]+?)\*(?!\w)/g;
+    const plain = (t) => { for (const node of words(t)) out.push(node); };
     let last = 0;
     for (let m; (m = mark.exec(s)); last = mark.lastIndex) {
-      if (m.index > last) out.push(text(s.slice(last, m.index)));
-      out.push(m[1] != null ? h("code", {}, text(m[1])) : m[2] != null ? h("strong", {}, inline(m[2])) : h("em", {}, inline(m[3])));
+      if (m.index > last) plain(s.slice(last, m.index));
+      out.push(m[1] != null ? h("code", {}, words(m[1])) : m[2] != null ? h("strong", {}, inline(m[2])) : h("em", {}, inline(m[3])));
     }
-    if (last < s.length) out.push(text(s.slice(last)));
+    if (last < s.length) plain(s.slice(last));
     return out;
   };
   const md = (source) => {
@@ -264,13 +318,32 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     pre, h("div", { className: "clock" }, statusBox, timerSlot), alertBox, post);
   const body = h("div", { className: "body" }, live, askBox, outBox);
   const dockBtn = h("button", { tid: "aq-dock", className: "icon", onclick: toggleDock }, deco("", "←"));
-  const setBtn = h("button", { tid: "aq-settings", className: "link", textContent: "Settings", onclick: openSettings });
+  const setBtn = h("button", { tid: "aq-settings", className: "link", textContent: "Settings", onclick: () => openSettings() });
   const keyHint = h("span", { tid: "aq-shortcut", className: "kbd", hidden: true, title: "Opens Ask Queen. Change it at chrome://extensions/shortcuts" });
+  const tip = h("div", { tid: "aq-tip", className: "tip", "aria-hidden": "true", hidden: true }, h("p")); // screen readers get aria-description
   const panel = h("div", { tid: "aq-panel", className: "panel", hidden: true, tabIndex: -1, role: "dialog", "aria-label": "Ask Queen" },
     h("div", { className: "head" }, h("h2", {}, deco("glyph", "♛︎"), "Ask Queen"), dockBtn, setBtn,
       h("button", { tid: "aq-close", className: "icon", "aria-label": "Close", onclick: closePanel }, deco("", "×"))),
     body,
-    h("div", { tid: "aq-footer", className: "foot" }, h("span", { textContent: "Queen is a language model on community servers. Explanations can be wrong." }), keyHint));
+    h("div", { tid: "aq-footer", className: "foot" }, h("span", { textContent: "Queen is a language model on community servers. Explanations can be wrong." }), keyHint),
+    tip);
+  // The one tooltip, for the term under the pointer or, failing that, the term with keyboard focus. It sits against
+  // the term (above it when there is room) and stays while the pointer is on it.
+  const termAt = (node) => node?.closest?.(".term") || null;
+  function showTip(el = termAt(root.activeElement)) {
+    tip.hidden = !el;
+    if (!el) return;
+    tip.firstChild.textContent = tips.get(el) || "";
+    const r = el.getBoundingClientRect(), p = panel.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    tip.style.top = `${r.top - t.height >= 4 ? r.top - t.height : r.bottom}px`;
+    tip.style.left = `${Math.max(p.left + 8, Math.min(r.left + r.width / 2 - t.width / 2, p.right - 8 - t.width))}px`;
+  }
+  body.addEventListener("mouseover", (e) => { if (termAt(e.target)) showTip(termAt(e.target)); });
+  body.addEventListener("mouseout", (e) => { if (termAt(e.target) && !tip.contains(e.relatedTarget)) showTip(); });
+  tip.addEventListener("mouseleave", () => showTip());
+  body.addEventListener("focusin", () => showTip());
+  body.addEventListener("focusout", () => showTip(null));
+  body.addEventListener("scroll", () => showTip(null), { passive: true });
   try { // a constructed sheet isn't subject to the site's style CSP
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(CSS);
@@ -285,7 +358,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   let useBoard = false; // the user chose to work from the pieces after a failed move-list ask
   let note = "";        // why the last click sent nothing
   let gateText = "";    // the gate message, for the hidden status region
-  let prefs = null;     // { firstUseSeen, dock, askRating }, kept by the background
+  let prefs = null;     // { firstUseSeen, dock, askRating, guessFirst, glossary }, kept by the background
   let shown = null;     // the result or error on screen: { ctx, error } or { ctx, banner, reask, lock }
   let unseen = false;   // that result or error arrived while the panel was closed
   let prevFocus = null, path = location.pathname;
@@ -329,7 +402,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     savePrefs({ dock: prefs.dock === "left" ? "right" : "left" });
     applyDock();
   }
-  function openSettings() { bg({ type: "openOptions" }); }
+  const openSettings = (hash) => bg({ type: "openOptions", ...(hash && { hash }) }); // "token": straight to the token guide
 
   // --- following the page ---
   // Closed: one layout-free AQ.gate() call a second, and only while the tab is visible. The interval is cleared
@@ -397,7 +470,11 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   // The keyboard shortcut reaches this tab from the background. It opens the panel only where the launcher would
   // show, and puts focus on the primary action.
   chrome.runtime.onMessage?.addListener((m, sender) => {
-    if (m?.type !== "openPanel" || sender?.id !== chrome.runtime.id) return;
+    if (sender?.id !== chrome.runtime.id) return;
+    // A token was just saved in Settings and this tab's last ask ran out of quota: ask again, through ask(), so a
+    // board that has moved still sends nothing. Any other error, or none, is left alone.
+    if (m?.type === "tokenSaved" && shown?.error && outBox.dataset.code === "quota") again(shown.ctx, { said: "Token saved. Asking again…" });
+    if (m?.type !== "openPanel") return;
     (async () => {
       if (panel.hidden) {
         if (document.hidden || read()?.gate !== null) return;
@@ -508,8 +585,15 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     if (m) {
       const fen = pos.root.fen, n = m.length, rootSide = fen.split(" ")[1], toMove = n % 2 ? flip(rootSide) : rootSide;
       if (mode === "explain" ? !n : n && m[n - 1].includes("#")) return null; // nothing to explain, or the game is over
-      const before = mode === "explain" ? m.slice(0, -1) : m, played = mode === "explain" ? m[n - 1] : null;
       const lastLabel = n && C.moveLabel(m[n - 1], fen, n - 1);
+      // Queen's reply to the last move: the same position and move as Explain, and Queen's move in the position after
+      // it. The background plays the move and asks; the answer is for the board as it stands, with `toMove` to move.
+      if (mode === "reply") return n ? {
+        label: `See Queen's reply to ${lastLabel}`,
+        msg: { mode, fen, moves: m.slice(0, -1).join(" "), played: m[n - 1], snapshot: snap(b, toMove, b.fen6) },
+        ctx: { mode, played: m[n - 1], fromMoves: true, who: toMove, replyTo: lastLabel, lab: (san) => C.moveLabel(san, fen, n), what: `Position after ${lastLabel}` },
+      } : null;
+      const before = mode === "explain" ? m.slice(0, -1) : m, played = mode === "explain" ? m[n - 1] : null;
       return {
         label: played ? `Would Queen play ${lastLabel}?` : `Queen's move for ${NAME[toMove]}`,
         msg: { mode, fen, moves: before.join(" "), played, snapshot: snap(b, toMove, b.fen6) },
@@ -580,11 +664,12 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
 
   // --- request ---
   const fill = (el, kids) => el.replaceChildren(...[kids].flat(2).filter(Boolean));
-  let cool = null; // a retry pause the server asked for: { until, go, label }, with `go` the error's retry button
+  let cool = null; // a retry countdown: { until, go, label } for a pause the server asked for (`go` is the error's retry button), or { until, line, fire } before an automatic retry
   function show(state, { before, status, timer, alert, after }) {
     const focus = outBox.contains(root.activeElement);
     cool = null;
     clearTimeout(retryTimer);
+    showTip(null);
     outBox.dataset.state = state;
     delete outBox.dataset.code;
     fill(pre, before);
@@ -609,14 +694,58 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     unseen = false;
     clearTimeout(retryTimer);
     if (outBox.contains(root.activeElement)) panel.focus();
+    showTip(null);
     outBox.hidden = true;
     for (const el of [pre, statusBox, timerSlot, alertBox, post]) el.replaceChildren();
     badge();
   }
 
+  // Guess first: while Queen thinks about its own move, the user can type the move they would play. It is checked
+  // against the legal moves of `fen` on this device, is never sent or stored, and can be changed until the answer
+  // arrives. The field is a real form, so Enter works although the key guard keeps key events from page scripts.
+  function guessBox(ctx, fen) {
+    const HELP = "Write it like Nf3, exd5 or O-O. Your guess stays on this device.";
+    const input = h("input", { tid: "aq-guess-input", id: "aq-guess-input", className: "field", type: "text", maxLength: 10, placeholder: "Your move",
+      autocomplete: "off", autocapitalize: "off", spellcheck: false, enterKeyHint: "done", "aria-describedby": "aq-guess-said" });
+    const label = h("label", { htmlFor: "aq-guess-input", textContent: "What would you play?" });
+    const entry = row(input, h("button", { tid: "aq-guess-submit", className: "btn", textContent: "Guess" }));
+    const said = h("p", { tid: "aq-guess-said", id: "aq-guess-said", className: "sub", role: "status" }); // help, a hint about a move that didn't fit, then the guess
+    const change = h("button", { tid: "aq-guess-change", type: "button", className: "link", textContent: "Change my guess", onclick: () => { ctx.guess = null; draw(); input.focus(); } });
+    const hint = (why) => { said.textContent = why || HELP; said.classList.toggle("bad", !!why); input.setAttribute("aria-invalid", String(!!why)); };
+    function draw() {
+      label.hidden = entry.hidden = !!ctx.guess;
+      change.hidden = !ctx.guess;
+      hint();
+      said.classList.toggle("done", !!ctx.guess);
+      if (ctx.guess) said.textContent = `You guessed ${C.stripSan(ctx.guess)}.`;
+    }
+    // Why the text isn't one legal move: nothing typed, two pieces that can make it, or no such move here.
+    const why = (typed) => {
+      const bare = (t) => t.replace(/^([KQRBN])[a-h1-8]{1,2}(?=x?[a-h][1-8])/, "$1").replace(/[^a-z0-9]/gi, "").toLowerCase();
+      const same = typed && C.legalMoves(fen).filter((san) => bare(san) === bare(typed)).slice(0, 2);
+      return !typed ? "Type a move first, like Nf3."
+        : same.length > 1 ? `More than one piece can make that move. Say which, like ${same.map(C.stripSan).join(" or ")}.`
+        : `${typed} isn't a legal move here. Write it like Nf3, exd5 or O-O.`;
+    };
+    input.addEventListener("input", () => { if (said.classList.contains("bad")) hint(); });
+    const box = h("form", { tid: "aq-guess", className: "guess", noValidate: true, onsubmit: (e) => {
+      e.preventDefault();
+      const typed = input.value.trim();
+      ctx.guess = C.matchGuess(fen, typed);
+      if (!ctx.guess) { hint(why(typed)); return input.focus(); }
+      input.value = "";
+      draw();
+      change.focus();
+    } }, label, entry, said, change);
+    draw();
+    // The answer is here: a move still in the field counts if it is exactly one legal move, and the guess is final.
+    return { box, lock: () => { ctx.guess ||= C.matchGuess(fen, input.value.trim()); } };
+  }
+
   // Click time: read the page again. If it no longer matches what the button was labelled from, show the new
-  // position and send nothing.
-  function ask(mode, { fresh = false, prefer, from = key(pos) } = {}) {
+  // position and send nothing. `said` replaces the first status line for a moment, `auto` counts the automatic
+  // retries so far, and `guess` carries the user's guess over a retry.
+  function ask(mode, { fresh = false, prefer, from = key(pos), said, auto = 0, guess = null } = {}) {
     const now = read();
     if (key(now) !== from || key(now) !== key(pos)) return sync(now, "The board has moved, so nothing was sent. Check the buttons and ask again.");
     const q = build(mode);
@@ -624,22 +753,27 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     const { msg, ctx } = q;
     // A repeat click on the very same ask is ignored. Any other ask aborts the one in flight and is sent anew.
     if (asking && !fresh && ["mode", "fen", "moves", "played"].every((k) => asking[k] === msg[k])) return;
-    Object.assign(ctx, { key: from, side, useBoard, fen: msg.fen, moves: msg.moves });
+    Object.assign(ctx, { key: from, side, useBoard, fen: msg.fen, moves: msg.moves, auto, guess });
     if (note) { note = ""; render(); }
+    // The position Queen's move is for: where a guess is checked. No field when the game is over there.
+    const asked = mode !== "explain" && prefs?.guessFirst !== false &&
+      C.replay(msg.fen, [...(msg.moves ? msg.moves.split(" ") : []), ...(mode === "reply" ? [msg.played] : [])]);
+    const guessing = asked && C.legalMoves(asked).length ? guessBox(ctx, asked) : null;
 
     stop();
     shown = null;
     asking = ctx;
     const id = ++reqId, t0 = Date.now();
     const secs = h("span", { tid: "aq-timer", textContent: "0 s" });
-    const lead = h("p", { className: "lead", textContent: "Queen is thinking…" });
+    const lead = h("p", { className: "lead", textContent: said || "Queen is thinking…" });
+    if (said) setTimeout(() => { if (id === reqId && lead.textContent === said) lead.textContent = "Queen is thinking…"; }, 3000);
     const hint = h("p", { tid: "aq-wait", className: "sub", textContent: "Usually 15 to 60 seconds." });
     const wait = (state, text) => { outBox.dataset.state = state; hint.textContent = text; };
     show("thinking", {
       before: h("div", { className: "rank", "aria-hidden": "true" }, [...Array(8)].map((_, i) => h("i", { style: `animation-delay:${i * 0.2}s` }))),
       status: [lead, h("p", { className: "sub", textContent: `${ctx.what}, ${NAME[ctx.who]} to move` }), hint],
       timer: secs, // outside the status region, so the seconds aren't announced
-      after: h("button", { tid: "aq-cancel", className: "link", textContent: "Cancel", onclick: cancel }),
+      after: [guessing?.box, h("button", { tid: "aq-cancel", className: "link", textContent: "Cancel", onclick: cancel })],
     });
     timer = setInterval(() => {
       const s = Math.round((Date.now() - t0) / 1000);
@@ -647,7 +781,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       if (s >= 60 && outBox.dataset.state === "thinking") wait("still_waiting", "Still waiting. Free servers queue requests.");
     }, 1000);
 
-    const fail = (code, detail) => { stop(); showError({ code, detail }, ctx); };
+    const fail = (code, detail) => { stop(); guessing?.lock(); showError({ code, detail }, ctx); };
     // Queen has answered, and the card's short sentences are being written on this device, with Chrome's built-in
     // model or plain rules: by the worker (its "tidying" status), or by AQ.tidy() (content/format.js), which never
     // rejects, resolves within 6 s and returns a result that already has a card unchanged. The answer is then shown
@@ -663,6 +797,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       try { out = (await (AQ.tidy || (async (x) => x))(r)) || r; } catch {}
       if (id !== reqId) return; // cancelled or replaced meanwhile
       stop();
+      guessing?.lock();
       showResult(out, ctx);
     };
     try {
@@ -675,6 +810,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
         if (m.status) return;
         if (m.result && m.result.positionCheck !== "mismatch") return tidy(m.result);
         stop();
+        guessing?.lock();
         m.result ? showResult(m.result, ctx) : showError(m.error, ctx);
       });
       p.onDisconnect.addListener(() => {
@@ -687,11 +823,12 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
       fail("extension_reloaded", String(e?.message || e));
     }
   }
-  // Ask the same question again: put back the side and source it was asked with, then go through ask().
-  function again(ctx, opts) {
+  // Ask the same question again, or another one about the same position (Queen's reply to the move just explained):
+  // put back the side and source it was asked with, then go through ask().
+  function again(ctx, opts, mode = ctx.mode) {
     if (key(pos) === ctx.key) { side = ctx.side; useBoard = ctx.useBoard; }
     if (shown?.error) cancel(); // if the board has moved, ask() explains why nothing was sent
-    ask(ctx.mode, { ...opts, from: ctx.key });
+    ask(mode, { ...opts, from: ctx.key });
   }
 
   // --- result ---
@@ -701,7 +838,8 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   function refreshStale() {
     const stale = !!shown?.banner && (reading || key(pos) !== shown.ctx.key);
     if (shown?.banner) {
-      const q = stale && !reading && (build(shown.ctx.mode) || build("best") || build("explain")); // whichever ask the new position allows
+      // Whichever ask the new position allows. A reply follows an Explain, so it starts over from one.
+      const q = stale && !reading && (build(shown.ctx.mode === "reply" ? "explain" : shown.ctx.mode) || build("best") || build("explain"));
       shown.banner.hidden = !stale;
       shown.reask.hidden = !q;
       if (q) Object.assign(shown.reask, { textContent: q.label, onclick: () => ask(q.msg.mode) });
@@ -757,14 +895,60 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   }
   // "4.Nxe5 Qf6 5.O-O Ne6": one unbreakable unit per move number. A line without numbers is one unit per move.
   // Queen's move is marked when the line starts with it. The text is the line, character for character.
-  function lineOf(line, best) {
-    const numbered = /\d\./.test(line), units = [];
+  // Each move that can be played on the board from `fen`, in order, is a button (`plies`) whose position is in
+  // `steps`: the mini board shows it while the button is pointed at or has focus. The rest of the line is plain text.
+  function lineOf(line, best, fen) {
+    const numbered = /\d\./.test(line), units = [], sans = [], plies = [];
+    const parts = (t) => /^(\d+\.(?:\.\.)?)?(.*)$/.exec(t).slice(1); // [move number, move]
     for (const t of line.trim().split(/\s+/))
       !numbered || !units.length || units.at(-1).length > 1 || /^\d+\.(?!\.\.)/.test(t) ? units.push([t]) : units.at(-1).push(t);
-    return h("p", { tid: "aq-line", className: "moves" }, units.flatMap((u, i) => {
-      const m = !i && best && /^(\d+\.(?:\.\.)?)?(.+)$/.exec(u[0]);
-      return [i ? " " : "", h("span", {}, m && C.sameMove(m[2], best) ? [m[1], h("b", {}, m[2])] : u[0], u[1] && ` ${u[1]}`)];
-    }));
+    for (const san of units.flat().map((t) => parts(t)[1]).filter(Boolean)) { if (!C.isStrictSan(san)) break; sans.push(san); }
+    const steps = fen ? C.line(fen, sans) : [];
+    let n = 0, playable = true; // moves so far, and whether every one of them is a step
+    const move = (t, first) => {
+      const [num, san] = parts(t), mine = first && best && C.sameMove(san, best) ? h("b", {}, san) : san;
+      if (!san || !(playable &&= n < steps.length && sans[n] === san)) return [num, mine];
+      plies.push(h("button", { className: "ply", "data-ply": String(n++) }, mine));
+      return [num, plies.at(-1)];
+    };
+    const el = h("p", { tid: "aq-line", className: "moves" },
+      units.flatMap((u, i) => [i ? " " : "", h("span", {}, move(u[0], !i), u[1] && " ", u[1] && move(u[1]))]));
+    return { el, steps, plies };
+  }
+
+  // The mini board: an SVG drawn here, with no image files. Pieces are the filled chess glyphs in each side's colour.
+  // `home` is the asked position, with an arrow for Queen's move; show(step) is a position from the main line with
+  // the squares of the move just played marked, and show() goes back. Its label says what is on it.
+  const SVG = (tag, attrs, ...kids) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    el.append(...kids);
+    return el;
+  };
+  const MEN = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const DARK = [...Array(64)].map((_, i) => ((i + (i >> 3)) % 2 ? `M${(i & 7) * 22} ${(i >> 3) * 22}h22v22h-22z` : "")).join("");
+  function miniBoard(view, home) { // view: the side at the bottom; home: { fen, arrow: [from, to] | null, label }
+    const el = SVG("svg", { class: "board", viewBox: "0 0 176 176", role: "img", focusable: "false", "data-testid": "aq-board" });
+    const at = (sq) => { // the square's top left corner
+      const file = sq.charCodeAt(0) - 97, rank = +sq[1];
+      return view === "b" ? [(7 - file) * 22, (rank - 1) * 22] : [file * 22, (8 - rank) * 22];
+    };
+    const show = ({ fen, arrow, last, label } = home) => {
+      const kids = [SVG("rect", { class: "lt", width: 176, height: 176 }), SVG("path", { class: "dk", d: DARK })];
+      for (const sq of last || []) kids.push(SVG("rect", { class: "hi", x: at(sq)[0], y: at(sq)[1], width: 22, height: 22 }));
+      for (const [sq, piece] of Object.entries(C.parseFen(fen)?.placement || {}))
+        kids.push(SVG("text", { class: piece === piece.toLowerCase() ? "pb" : "pw", x: at(sq)[0] + 11, y: at(sq)[1] + 11 }, MEN[piece.toLowerCase()] + "\uFE0E"));
+      if (arrow) { // from the middle of one square to the middle of the other, clear of the piece that is about to move
+        const [a, b] = arrow.map((sq) => at(sq).map((v) => v + 11)), len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+        const pt = (along, across = 0) => `${(a[0] + ux * along - uy * across).toFixed(1)} ${(a[1] + uy * along + ux * across).toFixed(1)}`;
+        kids.push(SVG("path", { class: "arrow", d: `M${pt(8, 2.3)}L${pt(len - 7, 2.3)}L${pt(len - 7, 6.5)}L${pt(len + 4)}L${pt(len - 7, -6.5)}L${pt(len - 7, -2.3)}L${pt(8, -2.3)}Z` }));
+      }
+      el.replaceChildren(...kids);
+      el.setAttribute("aria-label", label);
+    };
+    show();
+    return { el, show };
   }
   // A move number in front of a move ("4.Nxe5", "4...Nxf3+"), never a decimal such as "1.51".
   const unnumbered = (s) => s.replace(/\b\d{1,3}\.(?:\.\.)?\s*(?=[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|O-O)/g, "");
@@ -791,7 +975,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
   }
   function renderResult(r, ctx) {
     if (r.positionCheck === "mismatch") return showError({ code: "mismatch", detail: `Asked about ${ctx.fen} ${ctx.played || ""}. The answer was for ${r.fen}.` }, ctx);
-    const best = r.best?.san, played = ctx.played;
+    const reply = ctx.mode === "reply", best = r.best?.san, played = reply ? null : ctx.played; // a reply is Queen's own move, with no move to compare
     const agree = !!best && !!played && C.sameMove(best, played);
     const title = !best ? "Queen didn't name a clear move" // only a verified move may be the headline or the verdict
       : !played ? `Queen plays ${ctx.lab(best)}`
@@ -803,8 +987,10 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     // the card's sentences alike.
     const counted = !!ctx.bare && /^1\.(?:\.\.)?[^\d\s]/.test(r.criticalLine);
     const line = str(ctx.bare && !counted ? str(r.criticalLine).replace(/\d+\.(?:\.\.)?\s*/g, "") : r.criticalLine);
-    const plain = (s) => text(ctx.bare && !counted ? unnumbered(s) : s);
+    const plain = (s) => words(ctx.bare && !counted ? unnumbered(s) : s);
     const card = cardOf(r, best, played), est = best ? estimateOf(r) : null, sentence = str(r.evaluationText);
+    const glossary = prefs?.glossary !== false;
+    seen = glossary ? new Set() : null; // Queen's full answer explains each term once; so does the card, below
     const rated = card?.played; // Explain, and Queen prefers another move: Queen's note on the played move comes first
     // With Queen's note on the played move there is nothing to add: the note is the first thing in the card.
     const verdict = best && played && (agree ? !card && "This is its explanation."
@@ -813,11 +999,38 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     const tag = (o) => o.tag && h("span", { className: `tag ${TAGS[o.tag]}`.trim(), textContent: o.tag });
     const reason = (o) => o.reason && h("p", {}, plain(o.reason));
     const analysis = h("div", { tid: "aq-analysis", className: "md" }, md(r.analysis || "Queen didn't write an explanation this time."));
+    const evaluation = sentence && h("div", { className: "md" }, h("h4", { textContent: "Evaluation" }), h("p", { tid: "aq-eval" }, words(sentence)));
+    seen = glossary ? new Set() : null;
+    // The mini board: the position Queen analysed, seen from the side to move, or from the side that made the move
+    // being replied to. Queen's move is an arrow; a move in the main line shows the position after it.
+    const view = reply ? flip(ctx.who) : ctx.who, onBoard = !!C.parseFen(r.fen);
+    const moves = line ? lineOf(line, best, onBoard && r.fen) : null, first = onBoard && best && C.line(r.fen, [best])[0];
+    const from = `Board from ${NAME[view]}'s side`;
+    const board = onBoard && miniBoard(view, { fen: r.fen, arrow: first && [first.from, first.to],
+      label: `${from}: ${ctx.what}.${first ? ` An arrow marks Queen's move ${ctx.lab(best)}, from ${first.from} to ${first.to}.` : ""}` });
+    const at = { hover: null, focus: null };
+    const peek = (how, i) => {
+      at[how] = i;
+      const now = at.hover ?? at.focus, step = moves.steps[now];
+      moves.plies.forEach((b, k) => b.classList.toggle("on", k === now));
+      board.show(step && { fen: step.fen, last: [step.from, step.to],
+        label: `${from}, after ${ctx.bare ? step.san : C.moveLabel(step.san, r.fen, now)}, from ${step.from} to ${step.to}.` });
+    };
+    if (board) moves?.plies.forEach((b, i) => Object.assign(b, { onmouseenter: () => peek("hover", i), onmouseleave: () => peek("hover", null),
+      onfocus: () => peek("focus", i), onblur: () => peek("focus", null) }));
+    const boardNote = board && [first && "The arrow is Queen's move.", moves?.plies.length ? "Point at or tab to a move in the line to see it on the board."
+      : !first && "This is the position Queen was asked about."].filter(Boolean).join(" ");
     const copy = h("button", { tid: "aq-copy-fen", className: "btn", textContent: "Copy FEN", onclick: async () => {
       try { await navigator.clipboard.writeText(r.fen); copy.textContent = "Copied"; } catch { copy.textContent = "Couldn't copy"; }
       setTimeout(() => { copy.textContent = "Copy FEN"; }, 1500);
     } });
     const redo = h("button", { tid: "aq-ask-again", className: "btn", textContent: "Ask again", onclick: () => again(ctx, { fresh: true }) });
+    // Queen prefers another move and can't grade the one played, but it can answer it: its own move in the position
+    // after the played move. One more ask of the same kind, through ask().
+    const answer = best && played && !agree && ctx.fromMoves && !played.includes("#") &&
+      h("button", { tid: "aq-reply", className: "btn", textContent: `See Queen's reply to ${ctx.lab(played)}`, onclick: () => again(ctx, {}, "reply") });
+    const guessed = ctx.guess && h("p", { tid: "aq-guess-result" }, `You guessed ${C.stripSan(ctx.guess)}.`,
+      best && (C.sameMove(ctx.guess, best) ? " Queen plays it too." : ` Queen plays ${C.stripSan(best)}.`));
     // A plain link, so nothing is sent unless it is clicked: lichess then gets the analysed position in the address.
     // The FEN is the server's, so it becomes part of an address only when it is strictly a FEN.
     const engine = C.parseFen(r.fen) && h("a", { tid: "aq-lichess", className: "link", href: LICHESS + r.fen.replace(/ /g, "_"),
@@ -826,22 +1039,30 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     const banner = h("div", { tid: "aq-stale", className: "caveat", hidden: true }, h("p", { textContent: STALE }), row(reask));
 
     show("result", {
-      before: h("p", { tid: "aq-context", className: "sub" }, disc(ctx.who), `${ctx.what}, ${NAME[ctx.who]} to move`),
+      before: reply ? h("div", { tid: "aq-context" }, h("p", { tid: "aq-reply-title", className: "kicker", textContent: `Queen's reply to ${ctx.replyTo}` }),
+          h("p", { className: "sub" }, disc(ctx.who), `What ${NAME[ctx.who]} plays against it`))
+        : h("p", { tid: "aq-context", className: "sub" }, disc(ctx.who), `${ctx.what}, ${NAME[ctx.who]} to move`),
       status: h("h3", { tid: "aq-headline", textContent: title }),
       after: [other && h("div", { tid: "aq-truncated", className: "caveat" }, h("p", { textContent: "The answer was cut off." }), other),
         banner,
+        guessed,
         verdict && h("p", { tid: "aq-verdict", className: "sub", textContent: verdict }),
         r.best?.source === "prose_verified" && h("p", { tid: "aq-from-text", className: "sub", textContent: "This move was taken from Queen's text." }),
         !best && r.suggestion?.san && h("p", { tid: "aq-suggestion", className: "caveat", textContent: `Queen's text suggests ${ctx.lab(r.suggestion.san)} (unverified)` }),
+        answer && !rated && row(answer),
         h("div", { tid: "aq-card", className: "card" },
-          rated && h("section", { tid: "aq-played", className: "played" }, h("div", {}, h("h4", { textContent: `Queen on ${ctx.lab(played)}` }), tag(rated)), reason(rated)),
+          rated && h("section", { tid: "aq-played", className: "played" }, h("div", {}, h("h4", { textContent: `Queen on ${ctx.lab(played)}` }), tag(rated)), reason(rated),
+            answer && row(answer)), // with Queen's note on the played move, the way to see its reply sits in the same box
           est && h("div", { tid: "aq-estimate", className: "est" },
             est.chip && deco(`chip ${est.side}`, est.chip),
             h("div", {}, h("p", {}, est.chip && h("span", { className: "sr", textContent: est.spoken }), est.words),
               h("p", { className: "sub", textContent: `Queen's estimate after ${ctx.lab(best)}` }))),
+          (board || moves) && h("div", { tid: "aq-position", className: "pos" }, board?.el,
+            moves ? section("aq-main-line", "Main line", moves.el,
+              counted && h("span", { tid: "aq-line-note", className: "sub", textContent: "Numbered from this position" }),
+              boardNote && h("p", { tid: "aq-board-note", className: "hint", textContent: boardNote }))
+            : h("p", { tid: "aq-board-note", className: "hint", textContent: boardNote })),
           card && section("aq-why", `Why ${ctx.lab(best)}`, h("ul", { className: "why" }, card.why.map((w) => h("li", {}, plain(w))))),
-          line && section("aq-main-line", "Main line", lineOf(line, best),
-            counted && h("span", { tid: "aq-line-note", className: "sub", textContent: "Numbered from this position" })),
           card?.idea && section("aq-idea", "Key idea", h("p", {}, plain(card.idea))),
           card?.others.length > 0 && section("aq-others", "Other moves", h("ul", { className: "cands" }, card.others.map((o) => h("li", { className: "cand" },
             h("div", {}, h("span", { className: "mv", textContent: ctx.lab(o.san) }), " ", tag(o)), reason(o))))),
@@ -849,15 +1070,14 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
             ? "There are no short points, because Queen's move couldn't be checked." : "There are no short points for this answer." }),
           // Queen's text as it was shown before there was a card, then its evaluation sentence. Open when there is no
           // card to read first.
-          h("details", { tid: "aq-full", className: "full", open: !card }, h("summary", { textContent: "Queen's full answer" }), analysis,
-            sentence && h("div", { className: "md" }, h("h4", { textContent: "Evaluation" }), h("p", { tid: "aq-eval", textContent: sentence }))),
+          h("details", { tid: "aq-full", className: "full", open: !card }, h("summary", { textContent: "Queen's full answer" }), analysis, evaluation),
           card && h("p", { tid: "aq-by", className: "note", textContent: OWN + BY[card.source] })),
         row(copy, redo),
         engine,
         h("p", { tid: "aq-result-footer", className: "raw", textContent: `Answered by ${SERVER[r.server] || "Queen's server"} in ${Math.round(r.seconds) || 0} s${r.cached ? " · saved answer" : ""}` }),
         prefs?.askRating === true && best && !r.truncated && rating()],
     });
-    shown = { ctx, banner, reask, lock: [redo, other].filter(Boolean) };
+    shown = { ctx, banner, reask, lock: [redo, other, answer].filter(Boolean) };
     body.scrollTop = 0;
     refreshStale();
   }
@@ -867,44 +1087,62 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     const extra = (k) => error?.[k] ?? error?.detail?.[k]; // reason and retryAfter sit on the error, or inside an object detail
     const detail = typeof error?.detail === "string" ? error.detail : error?.detail?.message || "";
     const [title, sentence, label, action] = errorCopy(code, ctx?.fromMoves, extra("reason"));
-    const retry = () => again(ctx, {});
-    const act = {
+    const retry = () => again(ctx, { guess: ctx.guess }); // the user's own click: a new ask, with its guess kept
+    // Asleep: the server is starting, so the panel waits 30 s and asks again by itself, twice at most for one ask.
+    // "Try now" is that same retry, early. Cancel, or a third failure, leaves the plain Try again.
+    const auto = code === "asleep" && !!ctx && ctx.auto < 2, sooner = () => again(ctx, { guess: ctx.guess, auto: ctx.auto + 1 });
+    const act = auto ? sooner : {
       retry,
       fresh: () => again(ctx, { fresh: true }),
       other: () => again(ctx, { fresh: true, prefer: "other" }),
-      settings: () => { openSettings(); Object.assign(go, { textContent: "Try again", onclick: retry }); }, // back from Settings: retry without a reload
+      token: () => { openSettings("token"); Object.assign(go, { textContent: "Try again", onclick: retry }); }, // back from Settings: retry without a reload
       pieces: () => { useBoard = true; cancel(); render(); (askBox.querySelector("button:not(:disabled)") || panel).focus(); },
       dismiss: () => { cancel(); panel.focus(); },
       reload: () => location.reload(),
     }[action];
-    const go = h("button", { tid: "aq-error-action", className: "btn primary", textContent: label, onclick: act });
+    const go = h("button", { tid: "aq-error-action", className: "btn primary", textContent: auto ? "Try now" : label, onclick: act });
+    const line = auto && h("p", { tid: "aq-retry", className: "retry", "aria-hidden": "true" }); // the seconds are for the eye; the alert says it once
+    const halt = auto && h("button", { tid: "aq-retry-cancel", className: "btn", textContent: "Cancel", onclick: () => {
+      cool = null;
+      clearTimeout(retryTimer);
+      line.remove();
+      halt.remove();
+      Object.assign(go, { textContent: label, onclick: retry });
+      go.focus();
+    } });
     show("error", {
       before: ctx && h("p", { tid: "aq-context", className: "sub" }, disc(ctx.who), `${ctx.what}, ${NAME[ctx.who]} to move`),
-      alert: [h("h3", { ...(code === "mismatch" && { tid: "aq-headline" }), textContent: title }), h("p", { textContent: sentence })], // a mismatch replaces the result headline
-      after: [row(go),
-        code === "all_unavailable" && h("button", { tid: "aq-error-custom", className: "link", textContent: "Set up a custom server", onclick: openSettings }),
+      alert: [h("h3", { ...(code === "mismatch" && { tid: "aq-headline" }), textContent: title }), h("p", { textContent: sentence }), // a mismatch replaces the result headline
+        auto && h("p", { className: "sr", textContent: "Ask Queen will try again in 30 seconds." })],
+      after: [line, row(go, halt),
+        code === "all_unavailable" && h("button", { tid: "aq-error-custom", className: "link", textContent: "Set up a custom server", onclick: () => openSettings() }),
         h("details", { tid: "aq-error-details" }, h("summary", { textContent: "Details" }),
           h("p", { className: "raw", textContent: `${code}${detail ? `: ${String(detail).slice(0, 500)}` : ""}` }))],
     });
     outBox.dataset.code = code;
     const pause = Math.max(0, Math.ceil(Number(extra("retryAfter")) || 0)) * 1000; // the background sets and caps the pause
-    if (action === "retry" && pause) cool = { until: Date.now() + pause, go, label };
+    if (auto) cool = { until: Date.now() + Math.max(30000, pause), line, fire: sooner };
+    else if (action === "retry" && pause) cool = { until: Date.now() + pause, go, label };
     countdown();
     shown = ctx ? { ctx, error: true } : null;
     refreshStale();
   }
 
   // The server asked for a pause (Retry-After): the retry button counts down to the expiry kept in `cool` and stays
-  // off until then. The button is written, and the one-second timer runs, only while the error can be seen. Closing
-  // the panel or hiding the tab stops both; opening or showing it again works out the time left afresh.
+  // off until then. A sleeping server gets a line that counts down to an automatic retry instead. Either is written,
+  // and the one-second timer runs, only while the error can be seen. Closing the panel or hiding the tab stops both,
+  // so nothing is sent unseen; opening or showing it again works out the time left afresh.
   function countdown() {
     clearTimeout(retryTimer);
     if (!cool || panel.hidden || document.hidden) return;
-    const ms = cool.until - Date.now(), left = Math.ceil(ms / 1000);
-    cool.go.disabled = left > 0;
-    cool.go.textContent = left > 0 ? `Try again in ${left} s` : cool.label;
+    const ms = cool.until - Date.now(), left = Math.ceil(ms / 1000), { fire } = cool;
+    if (fire) cool.line.textContent = `Trying again in ${Math.max(left, 0)} s`;
+    else {
+      cool.go.disabled = left > 0;
+      cool.go.textContent = left > 0 ? `Try again in ${left} s` : cool.label;
+    }
     if (left > 0) retryTimer = setTimeout(countdown, ms - (left - 1) * 1000); // when the number next changes
-    else cool = null;
+    else { cool = null; if (fire) retryTimer = setTimeout(fire); } // after this render, and through ask()
   }
   document.addEventListener("visibilitychange", countdown);
 })();

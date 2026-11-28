@@ -39,7 +39,15 @@
   .saved { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .check input:disabled { opacity: .5; cursor: default; }
   .check label { overflow-wrap: anywhere; }
-  .saved code, .help code { padding: 2px 7px; border-radius: 5px; background: var(--raise); font: 14px ui-monospace, Menlo, Consolas, monospace; }
+  .saved code, .help code, .steps code { padding: 2px 7px; border-radius: 5px; background: var(--raise); font: 14px ui-monospace, Menlo, Consolas, monospace; }
+  /* The three steps to a token: numbered in gold, like the markers in the panel's answer card */
+  .steps { display: grid; gap: 10px; padding: 0; list-style: none; counter-reset: step; }
+  .steps li { position: relative; padding-left: 40px; counter-increment: step; }
+  .steps li::before { content: counter(step); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border: 1px solid var(--gold); border-radius: 50%; color: var(--gold); font: 500 15px/24px var(--serif); text-align: center; }
+  .steps strong { display: block; font-weight: 600; }
+  .steps span { color: var(--dim); font-size: 13.5px; }
+  section:target { border-top-color: var(--gold); } /* opened from the panel's "Add a free Hugging Face token" */
+  .check .help { display: block; margin-top: 2px; }
   a { color: var(--gold); text-underline-offset: 3px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
   button { min-height: 40px; padding: 0 18px; border: 1px solid var(--gold); border-radius: 9px; background: var(--gold); color: var(--gold-ink); font: 600 14px var(--sans); cursor: pointer; }
@@ -65,14 +73,23 @@
 <body>
 <main>
   <h1><span aria-hidden="true">♛&#xFE0E;</span>Ask Queen settings</h1>
-  <p class="lede">Ask Queen works without any setup. These settings help when the free servers run out of quota or stop answering.</p>
+  <p class="lede">Ask Queen works without any setup. These settings help when the free servers run out of quota or stop answering, and choose what the panel shows.</p>
 
-  <section aria-labelledby="token-h">
+  <section aria-labelledby="token-h" id="token">
     <h2 id="token-h">Hugging Face token <small>(optional)</small></h2>
     <p class="help">
-      Queen runs on free community GPUs that answer only a few questions per visitor. A free Hugging Face token raises that limit.
-      <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">Create a token on Hugging Face (opens in a new tab)</a>.
+      Queen runs on free community GPUs that answer only a few questions per visitor. A free Hugging Face token raises
+      that limit. It takes about two minutes:
     </p>
+    <ol class="steps" data-testid="opt-token-steps">
+      <li><strong>Create a free account</strong>
+        <span><a href="https://huggingface.co/join" target="_blank" rel="noopener noreferrer">Sign up on Hugging Face (opens in a new tab)</a>, or sign in if you already have one.</span></li>
+      <li><strong>Create a read token</strong>
+        <span>Open <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer">huggingface.co/settings/tokens (opens in a new tab)</a>,
+        create a new token of the "Read" type and name it Ask Queen.</span></li>
+      <li><strong>Paste it here</strong>
+        <span>Copy the token, which starts with <code>hf_</code>, into the field below and save it. A game tab that ran out of quota then asks again by itself.</span></li>
+    </ol>
     <p class="warn" id="token-warn">
       Your token is sent only with your questions, and only to the Queen server being asked. The built-in servers always
       get it; a custom server gets it only if you tick the box for it below. These servers are run by community members,
@@ -83,8 +100,8 @@
     <p class="saved" id="saved" data-testid="opt-saved-token">No token saved.</p>
     <form id="token-form" novalidate>
       <div>
-        <label for="token">New token</label>
-        <input id="token" data-testid="opt-token" type="password" placeholder="hf_…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="token-warn token-error">
+        <label for="token-input">New token</label>
+        <input id="token-input" data-testid="opt-token" type="password" placeholder="hf_…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="token-warn token-error">
       </div>
       <div class="check">
         <input id="show" data-testid="opt-token-show" type="checkbox">
@@ -98,6 +115,25 @@
       </div>
     </form>
     <p class="help">The token is stored only in this browser and is never synced. Once saved it is shown only by its last four characters.</p>
+  </section>
+
+  <section aria-labelledby="panel-h">
+    <h2 id="panel-h">In the panel</h2>
+    <div class="check">
+      <input id="guess-first" data-testid="opt-guess-first" type="checkbox" checked aria-describedby="guess-first-help">
+      <div>
+        <label for="guess-first">Let me guess first</label>
+        <span class="help" id="guess-first-help">While Queen is thinking about its move, the panel asks what you would play, then says whether Queen chose the same move. Your guess stays on this device and isn't saved.</span>
+      </div>
+    </div>
+    <div class="check">
+      <input id="glossary" data-testid="opt-glossary" type="checkbox" checked aria-describedby="glossary-help">
+      <div>
+        <label for="glossary">Explain chess terms</label>
+        <span class="help" id="glossary-help">Words such as fork or outpost, and moves such as Nxe5, get a dotted underline in Queen's answers. Point at one, or tab to it, for a one-line explanation.</span>
+      </div>
+    </div>
+    <span id="panel-status" data-testid="opt-panel-status" role="status"></span>
   </section>
 
   <section aria-labelledby="server-h">
