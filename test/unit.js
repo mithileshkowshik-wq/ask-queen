@@ -382,6 +382,111 @@ function runUnits(test) {
     assert.equal(go("e8", "4k3/4P3/8/8/8/8/8/4K3 w - - 0 1"), null, "a pawn reaching the last rank must promote");
     assert.equal(go("f3 e5 g4 Qh4#"), F.MATE);
   });
+  const KIWIPETE = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+  const POSITION_3 = "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1";
+  test("legalMoves matches perft counts, and every move replays to a distinct position", () => {
+    // Depth 2 walks legalMoves then replay, so the SAN written must be the SAN replay reads. Checks are counted too.
+    const perft = (fen, depth, marks) => {
+      const sans = C.legalMoves(fen);
+      if (depth === 1) {
+        marks.checks += sans.filter((s) => /[+#]$/.test(s)).length;
+        return sans.length;
+      }
+      const fens = sans.map((san) => C.replay(fen, [san]));
+      assert(fens.every(Boolean), fen);
+      assert.equal(new Set(fens).size, fens.length, fen);
+      return fens.reduce((n, next) => n + perft(next, depth - 1, marks), 0);
+    };
+    for (const [fen, counts, checks] of [[F.START, [20, 400], [0, 0]], [KIWIPETE, [48, 2039], [0, 3]], [POSITION_3, [14, 191], [2, 10]]])
+      counts.forEach((want, i) => {
+        const marks = { checks: 0 };
+        assert.equal(perft(fen, i + 1, marks), want, `${fen} depth ${i + 1}`);
+        assert.equal(marks.checks, checks[i], `${fen} checks at depth ${i + 1}`);
+      });
+  });
+  test("legalMoves: mate and stalemate are empty, castling never passes through check, en passant, promotion, marks", () => {
+    const has = (fen, ...sans) => { const all = C.legalMoves(fen); for (const s of sans) assert(all.includes(s), `${s} in ${fen}`); };
+    const not = (fen, ...sans) => { const all = C.legalMoves(fen); for (const s of sans) assert(!all.includes(s), `${s} not in ${fen}`); };
+    assert.deepEqual(C.legalMoves(F.MATE), []);
+    assert.deepEqual(C.legalMoves("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), [], "stalemate");
+    for (const bad of ["", "nonsense", "8/8/8/8/8/8/8/8 w - - 0 1", null]) assert.deepEqual(C.legalMoves(bad), []);
+    has("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "O-O", "O-O-O");
+    not("4k3/8/8/8/8/8/4b3/R3K2R w KQ - 0 1", "O-O", "O-O-O"); // the bishop sees f1 and d1
+    not("4k3/4r3/8/8/8/8/8/R3K2R w KQ - 0 1", "O-O", "O-O-O"); // out of check
+    has("4k1r1/8/8/8/8/8/8/R3K2R w KQ - 0 1", "O-O-O");
+    not("4k1r1/8/8/8/8/8/8/R3K2R w KQ - 0 1", "O-O"); // into check
+    not("4k3/8/8/8/8/8/8/R3K2R w Q - 0 1", "O-O"); // no right
+    has(F.E4_EP, "dxe3");
+    not(F.E4_EP.replace(" e3 ", " - "), "dxe3");
+    not("8/8/8/K2pP2r/8/8/8/7k w - d6 0 1", "exd6"); // taking would open the rank to the king
+    assert.deepEqual(C.legalMoves("4k3/1P6/8/8/8/8/8/4K3 w - - 0 1").filter((s) => s.startsWith("b8")), ["b8=Q+", "b8=R+", "b8=B", "b8=N"]);
+    has("7k/8/8/8/8/8/8/N1N1K3 w - - 0 1", "Nab3", "Ncb3", "Na2", "Nd3"); // file first
+    has("7k/8/8/8/N7/8/N7/4K3 w - - 0 1", "N4c3", "N2c3"); // then rank
+    has("7k/8/8/8/8/Q7/8/Q1Q1K3 w - - 0 1", "Qa1b2+", "Q3b2+", "Qcb2+"); // then both
+    has("4k3/8/8/8/1b6/8/3N4/4K1N1 w - - 0 1", "Nf3"); // a pinned rival needs no letter
+    has(C.replay(F.START, ["f3", "e5", "g4"]), "Qh4#");
+    has(C.replay(F.START, ["e4", "f5"]), "Qh5+");
+  });
+  test("matchGuess reads lenient input as exactly one legal SAN, else null", () => {
+    const S = F.START, castles = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", promo = "4k3/1P6/8/8/8/8/8/4K3 w - - 0 1";
+    for (const [fen, text, want] of [[S, "nf3", "Nf3"], [S, "Nf3", "Nf3"], [S, "NF3", "Nf3"], [S, "g1f3", "Nf3"], [S, "Ng1f3", "Nf3"],
+      [S, "Nxf3", "Nf3"], [S, " e4!? ", "e4"], [S, "E4", "e4"], [S, "e2-e4", "e4"], [S, "b4", "b4"], [S, "B4", null], [S, "e5", null],
+      [S, "Nf4", null], [S, "hello", null], [S, "", null], [S, 42, null], ["bad", "e4", null],
+      [castles, "o-o", "O-O"], [castles, "0-0-0", "O-O-O"], [castles, "O-O+", "O-O"], [castles, "e1g1", "O-O"], [castles, "e1c1", "O-O-O"],
+      [promo, "b8q", "b8=Q+"], [promo, "b8=N", "b8=N"], [promo, "b7b8r", "b8=R+"], [promo, "b8", null], [promo, "b7b8", null],
+      // A lower-case "b" is the bishop or the b-pawn: the legal reading wins, and two legal readings are ambiguous.
+      ["4k3/8/8/2p5/1P6/8/8/4KB2 w - - 0 1", "bc5", "bxc5"], ["4k3/8/8/2p5/1P6/8/8/4K1B1 w - - 0 1", "bc5", null],
+      ["4k3/8/8/2p5/1P6/8/8/4K1B1 w - - 0 1", "Bc5", "Bxc5"], ["4k3/8/8/2p5/1P6/8/8/4K1B1 w - - 0 1", "bxc5", null],
+      ["4k3/8/8/8/8/8/8/4KB2 w - - 0 1", "bc4", "Bc4"], ["4k3/8/8/8/8/8/8/4KB2 w - - 0 1", "be2", "Be2"],
+      ["7k/8/8/8/8/8/8/N1N1K3 w - - 0 1", "Nb3", null], ["7k/8/8/8/8/8/8/N1N1K3 w - - 0 1", "nab3", "Nab3"],
+      [C.replay(S, ["f3", "e5", "g4"]), "qh4", "Qh4#"]])
+      assert.equal(C.matchGuess(fen, text), want, `${JSON.stringify(text)} in ${fen}`);
+  });
+  test("line() keeps the longest legal prefix with each position and its from and to squares", () => {
+    const steps = C.line(F.START, ["e4", "e5", "Nf3", "Nc6", "Bc4+", "Qd5", "Nf6"]);
+    assert.deepEqual(steps.map((s) => s.san), ["e4", "e5", "Nf3", "Nc6", "Bc4+"]);
+    assert.equal(steps.at(-1).fen, F.ITALIAN);
+    assert.deepEqual(steps.slice(0, 3).map((s) => [s.from, s.to]), [["e2", "e4"], ["e7", "e5"], ["g1", "f3"]]);
+    for (const [before, after, san, , from, to] of [[...F.WHITE_CASTLE, "e1", "g1"], [...F.BLACK_CASTLE, "e8", "c8"],
+      [...F.EN_PASSANT, "e5", "d6"], [...F.UNDERPROMOTION, "g7", "h8"]])
+      assert.deepEqual(C.line(before, [san]), [{ san, fen: after, from, to }], san);
+    assert.deepEqual(C.line(F.START, []), []);
+    assert.deepEqual(C.line(F.START, ["e5", "e4"]), []);
+    assert.deepEqual(C.line("bad", ["e4"]), []);
+    assert.deepEqual(C.line(F.START, "e4"), []);
+  });
+  test("A reply ask is checked against fen' (after the played move) and names the move it answers", () => {
+    const explain = makeRequest("explain", F.START, F.OPENING.slice(0, -1).join(" "), { played: "Bc4", position: F.ITALIAN });
+    const reply = { ...explain, mode: "reply" };
+    assert.equal(bg.askError(explain), null);
+    assert.equal(bg.askError(reply), null);
+    assert.equal(bg.askError({ ...reply, played: "Bb6" }), "bad_request");
+    assert.equal(bg.askError({ ...reply, played: "Qh5" }), "bad_request");
+    assert.equal(bg.askError({ ...explain, played: "Bb6" }), "illegal_position", "only a reply's move is a bad request");
+    assert.equal(bg.askError({ ...reply, moves: "e4 e5 Ke3 Nc6" }), "illegal_position", "a broken line is not the move's fault");
+    assert.equal(bg.askError({ ...reply, played: "Bb5" }), "illegal_position", "legal, but not the snapshot");
+    assert.equal(bg.askError({ ...reply, played: null }), "illegal_position");
+    assert.equal(bg.askError(makeRequest("reply", F.START, "f3 e5 g4", { played: "Qh4#", position: F.MATE })), "game_over");
+    assert.equal(bg.askError(makeRequest("explain", F.START, "f3 e5 g4", { played: "Qh4#", position: F.MATE })), null);
+    // As the worker sends it: the Space's line ends with the played move.
+    const sent = { ...reply, moves: F.OPENING.join(" ") };
+    const answer = (fen) => bg.normalized([{ ...F.boneylandSuccess, fen }], "boneyland", sent, "boneyland", 1);
+    const ok = answer(F.ITALIAN.replace(" 3 3", " 0 1"));
+    assert.equal(ok.positionCheck, "ok");
+    assert.equal(ok.fen, F.ITALIAN, "fen' exactly, clocks included");
+    assert.equal(ok.replyTo, "Bc4");
+    assert.equal(ok.played, null);
+    assert.equal(ok.best.san, "Be7");
+    const wrong = answer(F.NC6);
+    assert.equal(wrong.positionCheck, "mismatch", "the position before the played move is not the one asked");
+    assert.equal(wrong.fen, F.NC6, "a mismatch shows what Queen answered for");
+    assert.equal(answer(F.ITALIAN.replace("KQkq", "Kkq")).positionCheck, "mismatch");
+    // The legal-replay guard runs against fen': White's move (legal before Bc4) is not Black's best move or line there.
+    const white = bg.normalized([{ ...F.boneylandSuccess, fen: F.ITALIAN, best_move_san: "O-O", best_move_uci: "e1g1",
+      critical_line_san: "4.O-O Be7", critical_line_uci: ["e1g1"], analysis: "No move." }], "boneyland", sent, "boneyland", 1);
+    assert.deepEqual([white.positionCheck, white.best, white.criticalLine], ["ok", null, null]);
+    assert.equal("replyTo" in bg.normalized([F.boneylandSuccess], "boneyland", { ...sent, mode: "best", played: null }, "boneyland", 1), false);
+  });
   test("Adapters drop a move list whose replay doesn't match the exact FEN's castling or en passant", () => {
     const doc = fixtureDoc("lichess-rights-mismatch");
     try {
@@ -518,7 +623,7 @@ function runUnits(test) {
     assert.equal(bg.fallbackError("timeout", "timeout"), "timeout");
     assert.equal(bg.fallbackError("timeout", "asleep"), "all_unavailable");
     assert.equal(bg.fallbackError("asleep", "quota"), "quota");
-    assert.deepEqual(Object.keys(bg.CODES).sort(), [...Object.keys(cases), "timeout", "all_unavailable", "cancelled", "extension_reloaded"].sort());
+    assert.deepEqual(Object.keys(bg.CODES).sort(), [...Object.keys(cases), "timeout", "all_unavailable", "cancelled", "extension_reloaded", "bad_request"].sort());
   });
   test("Ask payload and custom origin validation reject unknown fields, unsafe SAN, URLs and caps", () => {
     const req = makeRequest("best", F.START, "e4", { position: F.E4 });

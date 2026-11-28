@@ -15,6 +15,7 @@ const CODES = {
   timeout: "The server did not respond within the time limit.",
   busy: "The server queue is full or rate limited.",
   illegal_position: "The position or move list could not be used.",
+  bad_request: "The move to answer is not legal in that position.",
   game_over: "The position has no further moves.",
   bad_response: "The server's format changed. Check for an update.",
   cancelled: "The request was cancelled.",
@@ -208,26 +209,32 @@ function normalized(out, api, req, server, seconds, token) {
   const shown = n === plies.length || (best && chess.sameMove(plies[0], best.san)) ? plies.slice(0, n) : [];
   const criticalLine = shown.length
     ? shown.map((san, i) => i && (i + (pos.side === "b")) % 2 ? san : chess.moveLabel(san, raw.fen, i)).join(" ") : null;
-  // A replayed line gives the exact position Queen should have analysed, rights and en passant included.
+  // A replayed line gives the exact position Queen should have analysed, rights and en passant included. A reply's
+  // line already ends with the played move, so this is fen', and the snapshot (the board after that move) is checked
+  // as for Best. A checked answer's raw.fen is fen', so the move and line replays above are against fen' too.
   const asked = typeof req.moves === "string" && req.moves ? req.moves.split(" ") : [];
   const expected = chess.replay(req.fen, asked); // with no moves: the request root itself, compared field by field
   const same = (a, b) => a.split(" ").slice(0, 4).join(" ") === b.split(" ").slice(0, 4).join(" ");
   // With an exact site FEN the snapshot also carries its rights: a move line must not widen them.
   const { castle } = req.snapshot;
-  const positionOk = !!expected && same(raw.fen, expected) && (req.mode === "best" ? chess.verifyBest(raw.fen, req.snapshot) :
+  const positionOk = !!expected && same(raw.fen, expected) && (req.mode !== "explain" ? chess.verifyBest(raw.fen, req.snapshot) :
     pos.side !== req.snapshot.side && chess.verifyExplain(raw.fen, req.snapshot.placement, req.played) &&
     (castle === undefined || [...castle.replace("-", "")].every((right) => pos.castle.includes(right))));
   // The answer card's rule-made parts (docs/output-format.md): Queen's own candidate list, legal here, and its estimate.
   const promising = format.candidates(/^PROMISING_MOVES:[ \t]*(.+)$/m.exec(raw.analysis)?.[1], raw.fen, best?.san);
-  return guard(scrub({ server, seconds, cached: false, fen: raw.fen, analysis, best, suggestion, evaluation, evaluationText,
-    criticalLine, truncated: raw.finish_reason === "length", moveSource, positionCheck: positionOk ? "ok" : "mismatch",
-    played: req.mode === "explain" ? req.played : null, promising, estimate: format.estimate(evaluationText) }, token), token);
+  // A reply is a Best result for fen' (exact, clocks included, once checked; else what Queen said, for the mismatch
+  // text) that names the move it answers.
+  const reply = req.mode === "reply" ? { replyTo: req.played } : {};
+  return guard(scrub({ server, seconds, cached: false, fen: reply.replyTo && positionOk ? expected : raw.fen, analysis, best,
+    suggestion, evaluation, evaluationText, criticalLine, truncated: raw.finish_reason === "length", moveSource,
+    positionCheck: positionOk ? "ok" : "mismatch", played: req.mode === "explain" ? req.played : null, promising,
+    estimate: format.estimate(evaluationText), ...reply }, token), token);
 }
 
 const ALLOWED_KEYS = new Set(["type", "mode", "fen", "moves", "played", "snapshot", "fresh", "prefer"]);
-function validAsk(req) {
+function wellFormed(req) {
   if (!req || typeof req !== "object" || Array.isArray(req) || req.type !== "ask" || Object.keys(req).some((key) => !ALLOWED_KEYS.has(key)) ||
-      !["explain", "best"].includes(req.mode) || typeof req.fresh !== "boolean" ||
+      !["explain", "best", "reply"].includes(req.mode) || typeof req.fresh !== "boolean" ||
       (req.prefer !== undefined && (req.prefer !== "other" || !req.fresh)) ||
       typeof req.moves !== "string" || req.moves.length > 12000) return false;
   if (req.mode === "best" ? req.played !== null : !chess.isStrictSan(req.played) || req.played.length > 20) return false;
@@ -242,11 +249,23 @@ function validAsk(req) {
   const placement = chess.parseFen(snapshot.placement + " w - - 0 1")?.placement;
   if (!chess.isPlausibleBoard(root.placement).ok || !chess.isPlausibleBoard(placement).ok) return false;
   const moves = req.moves ? req.moves.split(" ") : [];
-  if (moves.length > 600 || !moves.every((m) => m.length <= 20 && chess.isStrictSan(m))) return false;
-  // The full replay of the line (and the played move) must land on the click-time snapshot.
-  const after = chess.replay(req.fen, req.mode === "explain" ? [...moves, req.played] : moves)?.split(" ");
-  return !!after && after[0] === snapshot.placement && after[1] === snapshot.side;
+  return moves.length <= 600 && moves.every((m) => m.length <= 20 && chess.isStrictSan(m));
 }
+
+// null for a usable ask, else its error code. A reply ask is shaped like an explain ask (fen and moves before the
+// played move, the snapshot after it). Its played move must replay (else bad_request) and leave a move to find (else
+// game_over, with no request).
+function askError(req) {
+  if (!wellFormed(req)) return "illegal_position";
+  const before = chess.replay(req.fen, req.moves ? req.moves.split(" ") : []);
+  const after = before && (req.mode === "best" ? before : chess.replay(before, [req.played]));
+  if (before && !after && req.mode === "reply") return "bad_request";
+  // The full replay of the line (and the played move) must land on the click-time snapshot.
+  const [placement, side] = after?.split(" ") ?? [];
+  if (placement !== req.snapshot.placement || side !== req.snapshot.side) return "illegal_position";
+  return req.mode === "reply" && !chess.legalMoves(after).length ? "game_over" : null;
+}
+const validAsk = (req) => !askError(req);
 
 function customOrigin(value) {
   return typeof value === "string" && /^https:\/\/[a-z0-9-]+\.hf\.space$/.test(value) ? value : null;
@@ -369,6 +388,8 @@ function startExtension() {
 
   const cooldowns = new Map();
   const lastServer = new Map();
+  // Tabs whose last ask ended in quota. Memory only: after a worker restart they just don't hear of a new token.
+  const quotaTabs = new Set();
   let settingsVersion = 0, active = null, lastStart = -Infinity, lastSeed = DEFAULT_SEED;
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && ["token", "primary", "custom", "tokenFor"].some((key) => key in changes)) {
@@ -376,6 +397,12 @@ function startExtension() {
       void clearAnswers();
       cooldowns.clear();
       settingsVersion++;
+    }
+    // A valid token was saved: each tab stopped by the quota may ask again (its panel re-asks only if it still shows
+    // that error). Messaging a tab needs no permission.
+    if (area === "local" && /^hf_[A-Za-z0-9]+$/.test(changes.token?.newValue)) {
+      for (const tab of quotaTabs) chrome.tabs.sendMessage(tab, { type: "tokenSaved" }).catch(() => {});
+      quotaTabs.clear();
     }
   });
 
@@ -388,6 +415,11 @@ function startExtension() {
     return sender?.id === chrome.runtime.id && !!sender.url?.startsWith("chrome-extension://" + chrome.runtime.id + "/");
   }
   function send(client, data) {
+    // Every ask ends here with a result or an error, so this is where a tab joins or leaves the quota tabs.
+    if ((data.result || data.error) && Number.isInteger(client.tab)) {
+      if (data.error?.code === "quota") quotaTabs.add(client.tab);
+      else quotaTabs.delete(client.tab);
+    }
     try { client.port.postMessage(data); } catch {}
   }
   function report(job, status, server = job.server) {
@@ -524,10 +556,13 @@ function startExtension() {
     port.onMessage.addListener((req) => {
       if (used) return;
       used = true;
-      if (!validAsk(req)) { send(client, { error: { code: "illegal_position", detail: CODES.illegal_position } }); return; }
+      const code = askError(req);
+      if (code) { send(client, { error: { code, detail: CODES[code] } }); return; }
       // The panel passes SAN as the page shows it ("Qh4#"); the Space gets it without check and annotation marks.
-      req = { ...req, moves: req.moves && req.moves.split(" ").map(chess.stripSan).join(" "),
-        played: req.played && chess.stripSan(req.played) };
+      // A reply asks Queen's best move after the played move, so the Space's line gains that move.
+      const line = req.moves ? req.moves.split(" ").map(chess.stripSan) : [];
+      const played = req.played && chess.stripSan(req.played);
+      req = { ...req, moves: (req.mode === "reply" ? [...line, played] : line).join(" "), played };
       const last = lastServer.get(client.tab);
       const { placement, side, castle = null, ep = null } = req.snapshot;
       const key = JSON.stringify([req.mode, req.fen, req.moves, req.played, placement, side, castle, ep, req.prefer ? last ?? true : null]);
@@ -568,15 +603,17 @@ function startExtension() {
         return guardFields(msg.result, /^hf_[A-Za-z0-9]+$/.test(token) ? token : null);
       }
       if (msg.type === "getPrefs") {
-        const { dock, firstUseSeen, answered, ratingSeen } =
-          await chrome.storage.local.get(["dock", "firstUseSeen", "answered", "ratingSeen"]);
+        // guessFirst and glossary are written only by the Settings page; both are on unless switched off there.
+        const { dock, firstUseSeen, answered, ratingSeen, guessFirst, glossary } =
+          await chrome.storage.local.get(["dock", "firstUseSeen", "answered", "ratingSeen", "guessFirst", "glossary"]);
         // The key the user actually bound to "open-panel" in chrome://extensions/shortcuts ("" when unbound).
         const commands = await chrome.commands?.getAll?.().catch(() => []) ?? [];
         const shortcut = commands.find((c) => c.name === "open-panel")?.shortcut || "";
         // workerFormats: this worker writes the answer card, so the content script doesn't warm up a model of its own.
         // askRating: after 3 good answers, until the panel says the prompt was seen (setPrefs ratingSeen).
         return { dock: dock === "left" ? "left" : "right", firstUseSeen: firstUseSeen === true, shortcut,
-          workerFormats: typeof LanguageModel !== "undefined", askRating: answered >= 3 && ratingSeen !== true };
+          workerFormats: typeof LanguageModel !== "undefined", askRating: answered >= 3 && ratingSeen !== true,
+          guessFirst: guessFirst !== false, glossary: glossary !== false };
       }
       const prefs = {};
       if (["left", "right"].includes(msg.prefs?.dock)) prefs.dock = msg.prefs.dock;
@@ -591,4 +628,4 @@ function startExtension() {
 
 if (typeof chrome !== "undefined" && chrome.runtime) startExtension();
 if (typeof module !== "undefined") module.exports = { createSseParser, classify, fallbackError, normalized, proseMove,
-  plainAnalysis, scrub, guard, guardFields, retryAfter, validAsk, customOrigin, callSpace, CODES };
+  plainAnalysis, scrub, guard, guardFields, retryAfter, validAsk, askError, customOrigin, callSpace, CODES };

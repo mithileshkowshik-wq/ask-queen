@@ -263,6 +263,111 @@
     return [placementToString(map), side, castle || "-", ep, half, full].join(" ");
   }
 
+  // Every legal move of the side to move as { piece, from, to, promo, capture, castle, next }: a geometric candidate
+  // (reachable) is kept only if the mover's king is safe after it; castling uses replay's rules. `next` is the placement
+  // after the move.
+  const SQUARES = [...FILES].flatMap((f) => [1, 2, 3, 4, 5, 6, 7, 8].map((r) => f + r));
+  function generate({ placement: map, side, castle, ep }) {
+    const out = [], them = opposite(side), last = side === "w" ? "8" : "1";
+    for (const [from, p] of Object.entries(map)) {
+      if (colorOf(p) !== side) continue;
+      const piece = p.toUpperCase();
+      for (const to of SQUARES) {
+        const target = map[to];
+        if (target && (colorOf(target) === side || target.toUpperCase() === "K")) continue;
+        const epCapture = piece === "P" && !target && to === ep && to[1] === (side === "w" ? "6" : "3") &&
+          map[to[0] + from[1]] === colored("P", them);
+        const capture = !!target || epCapture;
+        if ((piece === "P" && (from[0] !== to[0]) !== capture) || !reachable(piece, from, to, map, side, capture)) continue;
+        const next = { ...map, [to]: p };
+        delete next[from];
+        if (epCapture) delete next[to[0] + from[1]];
+        if (!safe(next, side)) continue;
+        for (const promo of piece === "P" && to[1] === last ? "QRBN" : [""])
+          out.push({ piece, from, to, promo, capture, next: promo ? { ...next, [to]: colored(promo, side) } : next });
+      }
+    }
+    const rank = side === "w" ? "1" : "8";
+    for (const [right, rook, between, kingTo, rookTo] of [["K", "h", "fg", "g", "f"], ["Q", "a", "bcd", "c", "d"]]) {
+      if (!castle.includes(colored(right, side)) || map["e" + rank] !== colored("K", side) || map[rook + rank] !== colored("R", side) ||
+          [...between].some((f) => map[f + rank]) || ["e", rookTo, kingTo].some((f) => attacked(map, f + rank, them))) continue;
+      const next = { ...map, [kingTo + rank]: map["e" + rank], [rookTo + rank]: map[rook + rank] };
+      delete next["e" + rank];
+      delete next[rook + rank];
+      out.push({ piece: "K", from: "e" + rank, to: kingTo + rank, promo: "", capture: false, castle: right === "K" ? "O-O" : "O-O-O", next });
+    }
+    return out;
+  }
+
+  // SAN as python-chess writes it: rivals are other legal moves of the same piece type to the same square; the file
+  // disambiguates if it is unique among them, else the rank, else both. "+" for check, "#" when the reply has no move
+  // (castling rights don't matter there: a side in check can't castle).
+  function legal(fen) {
+    const root = parseFen(fen);
+    if (!root || !isPlausibleBoard(root.placement).ok) return [];
+    const all = generate(root), them = opposite(root.side);
+    return all.map((m) => {
+      let san = m.castle;
+      if (!san) {
+        const dest = (m.capture ? "x" : "") + m.to + (m.promo ? "=" + m.promo : "");
+        const rivals = all.filter((o) => !o.castle && o.piece === m.piece && o.to === m.to && o.from !== m.from);
+        const hint = m.piece === "P" ? (m.capture ? m.from[0] : "") : !rivals.length ? ""
+          : rivals.every((o) => o.from[0] !== m.from[0]) ? m.from[0] : rivals.every((o) => o.from[1] !== m.from[1]) ? m.from[1] : m.from;
+        san = (m.piece === "P" ? "" : m.piece) + hint + dest;
+      }
+      if (attacked(m.next, kingOf(m.next, them), root.side)) {
+        const ep = m.piece === "P" && Math.abs(m.to[1] - m.from[1]) === 2 ? m.to[0] + (root.side === "w" ? "3" : "6") : "-";
+        san += generate({ placement: m.next, side: them, castle: "", ep }).length ? "+" : "#";
+      }
+      return { ...m, san };
+    });
+  }
+  const legalMoves = (fen) => legal(fen).map((m) => m.san);
+
+  // Lenient user input to one legal SAN, or null. Marks, "x", "=", "-" and spaces are ignored. A UCI-shaped text is
+  // read as UCI only. A leading "b" may be the bishop or the b-pawn: both readings are tried, and two legal matches
+  // are ambiguous. Any other letter has one reading in any case, so "nf3" is Nf3 and "b4" stays a pawn move.
+  function matchGuess(fen, text) {
+    if (typeof text !== "string" || text.length > 24) return null;
+    const moves = legal(fen), t = text.replace(/[\s+#!?]/g, "");
+    const castle = /^[0o]-?[0o](-?[0o])?$/i.exec(t);
+    const s = t.replace(/[x×:=-]/gi, "");
+    let found;
+    if (castle) found = moves.filter((m) => m.castle === (castle[1] ? "O-O-O" : "O-O"));
+    else if (/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(s)) {
+      const [from, to, promo = ""] = [s.slice(0, 2), s.slice(2, 4), s.slice(4)].map((x) => x.toLowerCase());
+      found = moves.filter((m) => m.from === from && m.to === to && m.promo.toLowerCase() === promo);
+    } else {
+      const c = s[0] || "";
+      const readings = /[KQRN]/i.test(c) || c === "B" ? [[c.toUpperCase(), s.slice(1)]] : c === "b" ? [["B", s.slice(1)], ["P", s]] : [["P", s]];
+      found = readings.flatMap(([piece, rest]) => {
+        const m = /^([a-h])?([1-8])?([a-h][1-8])([qrbn])?$/i.exec(rest);
+        if (!m) return [];
+        const [, file, rank, to, promo = ""] = m.map((x) => x?.toLowerCase());
+        return moves.filter((o) => !o.castle && o.piece === piece && o.to === to && o.promo.toLowerCase() === promo &&
+          (piece === "P" ? !rank && (file ? o.capture && o.from[0] === file : !o.capture)
+            : !promo && (!file || o.from[0] === file) && (!rank || o.from[1] === rank)));
+      });
+    }
+    return found.length === 1 ? found[0].san : null;
+  }
+
+  // The longest legal prefix of `sans` from `rootFen`, each step with the position after it and its from and to
+  // squares (the king's, for castling).
+  function line(rootFen, sans) {
+    const out = [];
+    let fen = rootFen;
+    for (const san of Array.isArray(sans) ? sans : []) {
+      const next = replay(fen, [san]);
+      if (!next) break;
+      const { placement, side } = parseFen(fen), after = parseFen(next).placement, m = sanParts(san, side);
+      out.push({ san, fen: next, to: m.to,
+        from: m.from || Object.keys(placement).find((sq) => colorOf(placement[sq]) === side && !after[sq]) });
+      fen = next;
+    }
+    return out;
+  }
+
   function moveLabel(san, rootFen, plyIndex) {
     const root = parseFen(rootFen);
     if (!root || !Number.isSafeInteger(plyIndex) || plyIndex < 0) return san;
@@ -271,5 +376,5 @@
   }
 
   globalThis.AQChess = { START_FEN, parseFen, placementToString, isStrictSan, stripSan, sameMove,
-    isPlausibleBoard, preSendCheck, verifyBest, verifyExplain, sanMatchesUci, moveLabel, replay, enPassant };
+    isPlausibleBoard, preSendCheck, verifyBest, verifyExplain, sanMatchesUci, moveLabel, replay, enPassant, legalMoves, matchGuess, line };
 })();
