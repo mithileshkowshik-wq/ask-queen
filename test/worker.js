@@ -115,7 +115,76 @@ function runWorkerTests(test) {
     assert.deepEqual(w.accesses, ["TRUSTED_CONTEXTS", "TRUSTED_CONTEXTS"]);
     await w.message({ type: "setPrefs", prefs: { firstUseSeen: true, dock: "left", token: "hf_other" } });
     assert.equal(settings.token, "hf_demoToken");
-    assert.deepEqual(JSON.parse(JSON.stringify(await w.message({ type: "getPrefs" }))), { firstUseSeen: true, dock: "left", shortcut: "Alt+Q", workerFormats: false, askRating: false });
+    assert.deepEqual(JSON.parse(JSON.stringify(await w.message({ type: "getPrefs" }))),
+      { firstUseSeen: true, dock: "left", shortcut: "Alt+Q", workerFormats: false, askRating: false, guessFirst: true, glossary: true });
+  });
+  test("Worker prefs: guessFirst and glossary are on unless storage holds false, and setPrefs can't change them", async () => {
+    const settings = { guessFirst: false, glossary: "off" };
+    const w = worker(normal, settings);
+    const prefs = async () => { const { guessFirst, glossary } = await w.message({ type: "getPrefs" }); return [guessFirst, glossary]; };
+    assert.deepEqual(await prefs(), [false, true]);
+    await w.message({ type: "setPrefs", prefs: { guessFirst: true, glossary: false } });
+    assert.deepEqual(settings, { guessFirst: false, glossary: "off" });
+    settings.glossary = false;
+    delete settings.guessFirst;
+    assert.deepEqual(await prefs(), [true, false]);
+  });
+  test("Worker reply: asks for the position after the played move, keyed apart from Explain and Best, with replyTo and fen'", async () => {
+    const settings = {};
+    const w = worker(normal, settings);
+    const explain = makeRequest("explain", F.START, F.OPENING.slice(0, -1).join(" "), { played: "Bc4", position: F.ITALIAN });
+    const reply = { ...explain, mode: "reply", played: "Bc4!?" };
+    const first = w.open(reply);
+    await w.clock.advance(0);
+    assert.equal(JSON.parse(w.output[0].init.body).data[0], F.START);
+    assert.equal(JSON.parse(w.output[0].init.body).data[1], F.OPENING.join(" "), "the line gains the played move, without marks");
+    const r = first.last.result;
+    assert.deepEqual([r.replyTo, r.fen, r.positionCheck, r.played, r.best.san, r.cached], ["Bc4", F.ITALIAN, "ok", null, "Be7", false]);
+    const again = w.open(reply);
+    await w.clock.advance(1);
+    assert.equal(again.last.result.cached, true);
+    assert.equal(again.last.result.replyTo, "Bc4");
+    for (const other of [explain, best]) {
+      const p = w.open(other);
+      await w.clock.advance(2000);
+      assert.equal(p.last.result.cached, false, other.mode);
+      assert.equal("replyTo" in p.last.result, false, other.mode);
+    }
+    assert.equal(w.output.filter((o) => o.init.method === "POST").length, 3);
+    // Saved: the reply and the Best answer under their own keys (Explain's mismatch isn't). Counted: the same two.
+    assert.deepEqual([...settings.answers.map(([key]) => JSON.parse(JSON.parse(key)[0])[0])].sort(), ["best", "reply"]);
+    assert.equal(settings.answered, 2);
+  });
+  test("Worker reply: an illegal played move is bad_request and a mating one is game_over, with no fetch", async () => {
+    const w = worker(normal);
+    const reply = makeRequest("reply", F.START, F.OPENING.slice(0, -1).join(" "), { played: "Qh5", position: F.ITALIAN });
+    assert.deepEqual(JSON.parse(JSON.stringify(w.open(reply).last.error)), { code: "bad_request", detail: bg.CODES.bad_request });
+    assert.equal(w.open({ ...reply, played: "Bb5" }).last.error.code, "illegal_position");
+    const mate = makeRequest("reply", F.START, "f3 e5 g4", { played: "Qh4#", position: F.MATE });
+    assert.equal(w.open(mate).last.error.code, "game_over");
+    await w.clock.advance(3000);
+    assert.equal(w.output.length, 0);
+  });
+  test("Worker tells only the tabs whose last ask hit the quota, once, when a valid token is saved", async () => {
+    let quota = true;
+    const w = worker((r) => r.init.method !== "POST" ? normal(r) : quota ? new Response("GPU quota exceeded", { status: 429 }) : start());
+    const ask = async (tab, req = best) => { const p = w.open(req, { tab: { id: tab } }); await w.clock.advance(2000); return p.last; };
+    assert.equal((await ask(3)).error.code, "quota");
+    assert.equal((await ask(4)).error.code, "quota");
+    assert.equal((await ask(5)).error.code, "quota");
+    assert.equal((await ask(5, { ...best, moves: "Sf3" })).error.code, "illegal_position", "tab 5's last ask ended otherwise");
+    quota = false;
+    assert((await ask(4, { ...best, fresh: true })).result, "tab 4 got an answer");
+    const sent = () => JSON.parse(JSON.stringify(w.tabMessages));
+    w.chrome.storage.onChanged.emit({ token: { newValue: "not a token" } }, "local");
+    w.chrome.storage.onChanged.emit({ token: { oldValue: "hf_oldToken12345" } }, "local");
+    w.chrome.storage.onChanged.emit({ token: { newValue: "hf_newToken1234567890" } }, "sync");
+    w.chrome.storage.onChanged.emit({ primary: { newValue: "hugging-apps" } }, "local");
+    assert.deepEqual(sent(), []);
+    w.chrome.storage.onChanged.emit({ token: { newValue: "hf_newToken1234567890" } }, "local");
+    assert.deepEqual(sent(), [[3, { type: "tokenSaved" }]]);
+    w.chrome.storage.onChanged.emit({ token: { newValue: "hf_otherToken123456789" } }, "local");
+    assert.equal(sent().length, 1, "a tab is told once");
   });
   test("Worker strips check and annotation marks before sending SAN to the Space", async () => {
     const w = worker(normal);

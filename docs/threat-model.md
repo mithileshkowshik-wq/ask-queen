@@ -1,6 +1,6 @@
 # Ask Queen threat model
 
-One page on what Ask Queen protects, from whom, and what it can't protect. It describes version 1.0.0. The code
+One page on what Ask Queen protects, from whom, and what it can't protect. It describes version 1.1.0. The code
 references are to files in this repository.
 
 ## What is worth protecting
@@ -40,6 +40,12 @@ one origin only.
 **Threat: a server echoes the token back so it appears in the page.**
 The background removes the saved token, and any text shaped like a Hugging Face token, from every string in a result
 or error before posting it to the panel, including when Markdown characters are wedged between its characters.
+
+**Threat: telling a tab that a token was saved leaks it, or needs a new permission.**
+When a valid token is saved, the background sends `{ type: "tokenSaved" }` to each tab whose last ask ended in
+`quota`, so that tab can ask again. The message carries no token and no other data. The tab IDs come from the asking
+port's sender and are kept in memory only; a tab is told once and then forgotten. `chrome.tabs.sendMessage` needs no
+permission, and 1.1.0 adds no permissions or host permissions.
 
 **Residual risks.**
 - **A hostile configured server already holds the token.** Any server that is sent the token can keep or misuse it;
@@ -91,6 +97,13 @@ The background accepts requests only from this extension's content script in the
 validates every field (FEN, SAN, lengths, snapshot) before any network call. There is no `externally_connectable`
 and no `web_accessible_resources`.
 
+**Threat: a reply ask sends a position the user never reached.**
+"See Queen's reply" sends one more position of the same kind: the one after the move that was played. The background
+replays that move from the sent line and position (`replay` in `content/chess.js`), and the result must land on the
+click-time snapshot. An illegal move is refused as `bad_request`, and a move that ends the game as `game_over`,
+both with no network call. The answer is checked against that position, not the one before the move. Guesses
+("What would you play?") are matched against the legal moves in the panel and never leave the device.
+
 **Residual risks.**
 - **Page scripts can read and click the panel.** The panel's shadow root is open, and a shadow root is not a security
   boundary either way. A script in the page can read an answer or click an ask button. It cannot read the token, and a
@@ -117,9 +130,10 @@ one-second gate check, since a question now outlives a closed panel). The keyboa
 ## Community servers
 
 One question in flight per browser, a two-second gap between questions, up to 200 saved answers (30 days, on this
-device only), and no request without a click (the single automatic retry on the backup server is the one exception,
-and only when the first server didn't accept the question, so a job is never run on both). There is no
-prefetching, polling or health check.
+device only), and no request without a click, with three bounded exceptions: the single automatic retry on the backup
+server, only when the first server didn't accept the question, so a job is never run on both; one re-ask when a valid
+token is saved, only in a tab stopped by the quota; and at most two timed retries per ask on an "asleep" error, which
+the user can cancel. Each goes through the same checks as a click. There is no prefetching, polling or health check.
 
 ## Out of scope
 
