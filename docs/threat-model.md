@@ -107,8 +107,9 @@ panel open, the request is aborted and the answer removed. The keyboard shortcut
 
 ## Community servers
 
-One question in flight per browser, a two-second gap between questions, a 15-minute memory of recent answers, and no
-request without a click (the single automatic retry on the backup server is the one exception). There is no
+One question in flight per browser, a two-second gap between questions, up to 200 saved answers (30 days, on this
+device only), and no request without a click (the single automatic retry on the backup server is the one exception,
+and only when the first server didn't accept the question, so a job is never run on both). There is no
 prefetching, polling or health check.
 
 ## Out of scope

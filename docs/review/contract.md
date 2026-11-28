@@ -120,6 +120,12 @@ Every string in `R` and in errors has the saved token, and any `hf_` token-shape
 ```
 `positionCheck` is computed in the background with `verifyBest`/`verifyExplain` against the request's `snapshot`.
 
+**Legal moves only (1.0.1).** `best` (either source) and `suggestion` must replay legally from `R.fen` with `AQChess.replay`. An illegal structured move falls back to the prose path; an illegal prose move gives neither. `criticalLine` replays ply by ply from `R.fen`: it is cut at the first illegal ply only when what is left still starts with `best`, and dropped otherwise (a fully legal line is kept as before).
+
+**Saved answers (1.0.1).** A completed, scrubbed and guarded `R` with `positionCheck: "ok"` (not from a `fresh` ask) is saved in `chrome.storage.local` under `answers`, keyed by the request (mode, FEN, moves, played, snapshot and its rights, the server order): at most 200, least recently used dropped first, each for 30 days. A hit is guarded again with the saved token and sent with `cached: true`. A `fresh` ask drops the saved answer for its key. A change of `token`, `tokenFor`, `primary` or `custom` clears them all. A storage error only means nothing is saved.
+
+**No duplicate GPU work (1.0.1).** The backup server is asked only when the first one failed before it accepted the job (no `event_id`: a network error, a 404/5xx, a submit timeout) or rejected it clearly (`asleep`). After the `event_id`, a lost stream, a 404 on the stream or an SSE `error` with no known reason (`unreachable`) and a 45 s silence (`timeout`) are reported with that code and `server`, without the backup; the user can ask again.
+
 **Answer card additions to `R`** (docs/output-format.md):
 ```
 played:    SAN | null       // req.played for Explain (check marks stripped), null for Best
@@ -138,8 +144,12 @@ card?:     Card | null      // present only when the worker wrote it; otherwise 
 
 **One-shot** messages through `chrome.runtime.sendMessage`:
 - `{ type: "openOptions" }`
-- `{ type: "getPrefs" }` returns `{ firstUseSeen, dock: "right" | "left", shortcut, workerFormats }`. `shortcut` (fix pass 4) is the key actually bound to the `open-panel` command, from `chrome.commands.getAll()`, for example `"Alt+Q"`, or `""` when unbound. `workerFormats` is `true` when the worker has `LanguageModel` and so writes the answer card (the content script then doesn't warm up a model of its own).
-- `{ type: "setPrefs", prefs }`
+- `{ type: "getPrefs" }` returns `{ firstUseSeen, dock: "right" | "left", shortcut, workerFormats, askRating }`. `askRating` (1.0.1) is `true` once 3 answers with `positionCheck: "ok"` came from a server (saved answers don't count) and `ratingSeen` isn't set. `shortcut` (fix pass 4) is the key actually bound to the `open-panel` command, from `chrome.commands.getAll()`, for example `"Alt+Q"`, or `""` when unbound. `workerFormats` is `true` when the worker has `LanguageModel` and so writes the answer card (the content script then doesn't warm up a model of its own).
+- `{ type: "setPrefs", prefs }` stores only `dock` (`"left" | "right"`), `firstUseSeen` and `ratingSeen` (booleans).
+
+From this extension's own pages only (the settings page: `sender.id` is this extension and `sender.url` starts with `chrome-extension://<id>/`), never a content script:
+- `{ type: "answerCount" }` returns `{ count }`, the saved answers.
+- `{ type: "clearAnswers" }` removes them and returns `{ ok: true, cleared }`.
 
 The token is never sent to content scripts.
 
@@ -172,5 +182,5 @@ Strings are plain text for `text()`: no markup, no line breaks. On a board-only 
 **Validation** of Nano's reply (docs/output-format.md §3): a wrong shape (not JSON, other keys, `why` not 1–3 strings, `others` entries not `{move, reason}`) means the rules write the whole card. Each string is then checked against its own source (why and idea: the best paragraph, the position and the evaluation; a reason: that move's paragraph): length (why 12–90, idea 110, reason 100), moves (and their numbers), squares (named or a source move's target), other numbers, claim words, markup, token-like text (`hf_`, 20+ letters and digits in a row), number words (`one`…`ten`, `double`, `twice`, `half`, `two-pawn`: the same word must be in the source), and grounding: at most 1 content word (3+ letters, not a stopword, stemmed) missing from the source. Each check record in the report carries the string's `ungrounded` words. A failing string is replaced by the rules' string for that field; when every bullet fails, the rules' bullets are used.
 
 ## Storage
-- `chrome.storage.local` holds `token`, `tokenFor` (a list of origins approved for the token), `primary`, `custom: { origin, api: "boneyland" | "hugging-apps" }`, `firstUseSeen` and `dock`.
+- `chrome.storage.local` holds `token`, `tokenFor` (a list of origins approved for the token), `primary`, `custom: { origin, api: "boneyland" | "hugging-apps" }`, `firstUseSeen` and `dock`, and (1.0.1) `answers` (saved answers, never the token), `answered` (a count of answers, for the rating prompt) and `ratingSeen`.
 - The background sets `TRUSTED_CONTEXTS` on install and on every startup.
