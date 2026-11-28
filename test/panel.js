@@ -10,54 +10,6 @@ const settle = () => new Promise(setImmediate);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bodyOf = (id) => F.SITES[id].html.match(/<body>([\s\S]*)<\/body>/)[1];
 
-// TEMPORARY, until the 1.1 logic lands in content/chess.js: minimal stand-ins for AQChess.line, legalMoves and
-// matchGuess, built on the shipped AQChess.replay. They are installed only where the real functions are missing
-// (here, and in the browser suite through its isolated world), so the merged build is tested against the real ones.
-function logicStubs() {
-  const C = globalThis.AQChess;
-  if (!C || C.line) return false;
-  const mine = (piece, side) => !!piece && (piece === piece.toUpperCase()) === (side === "w");
-  C.line = (fen, sans) => {
-    const out = [];
-    for (const san of sans) {
-      const before = C.parseFen(fen), next = C.replay(fen, [san]);
-      if (!before || !next) break;
-      const was = before.placement, now = C.parseFen(next).placement;
-      const king = (squares, map) => squares.find((sq) => map[sq].toUpperCase() === "K") || squares[0]; // castling: the king
-      out.push({ san, fen: next, from: king(Object.keys(was).filter((sq) => mine(was[sq], before.side) && !now[sq]), was),
-        to: king(Object.keys(now).filter((sq) => mine(now[sq], before.side) && now[sq] !== was[sq]), now) });
-      fen = next;
-    }
-    return out;
-  };
-  const cache = new Map();
-  C.legalMoves = (fen) => {
-    if (cache.has(fen)) return cache.get(fen);
-    const squares = [..."abcdefgh"].flatMap((f) => [..."12345678"].map((r) => f + r)), found = new Map(); // position after -> shortest SAN
-    const tries = ["O-O", "O-O-O"];
-    for (const to of squares) {
-      for (const piece of "KQRBN") for (const from of ["", ..."abcdefgh", ..."12345678"]) tries.push(piece + from + to, piece + from + "x" + to);
-      for (const promo of /[18]$/.test(to) ? ["=Q", "=R", "=B", "=N"] : [""]) {
-        tries.push(to + promo);
-        for (const file of "abcdefgh") tries.push(file + "x" + to + promo);
-      }
-    }
-    if (C.parseFen(fen)) for (const san of tries) {
-      const next = C.replay(fen, [san]);
-      if (next && !(found.get(next)?.length <= san.length)) found.set(next, san);
-    }
-    cache.set(fen, [...found.values()]);
-    return cache.get(fen);
-  };
-  C.matchGuess = (fen, text) => {
-    const bare = (s) => s.trim().replace(/^[0o]-[0o](-[0o])?/i, (c) => c.toUpperCase().replaceAll("0", "O")).replace(/[x+#=!?]/g, "");
-    const legal = C.legalMoves(fen), exact = legal.filter((san) => bare(san) === bare(text));
-    const hits = exact.length ? exact : legal.filter((san) => bare(san).toLowerCase() === bare(text).toLowerCase());
-    return hits.length === 1 ? hits[0] : null;
-  };
-  return true;
-}
-
 async function panelFixture(id, { firstUseSeen = true, mutate = (source) => source, prefsDelay = 0, workerFormats, askRating, guessFirst, glossary } = {}) {
   const s = fixtureDoc(id);
   const { w } = s;
@@ -87,7 +39,6 @@ async function panelFixture(id, { firstUseSeen = true, mutate = (source) => sour
     },
   } };
   w.eval(read("content/glossary.js"));
-  w.eval("(" + logicStubs + ")()");
   w.eval(mutate(source()));
   await settle();
   const element = (name) => nodeFor(w.document, name);
@@ -576,14 +527,14 @@ function runPanelTests(test) {
     try {
       assert.equal(s.element("headline").textContent, "Queen plays 4.Nxe5");
       assert.equal(s.element("verdict"), null);
-      assert.deepEqual(parts(s), ["estimate", "position", "why", "idea", "others", "full", "by"]);
+      assert.deepEqual(parts(s), ["estimate", "why", "position", "idea", "others", "full", "by"]);
       // The estimate: a chip for sighted readers, hidden from screen readers, which get it in words.
       const chip = s.element("estimate").querySelector(".chip");
       assert.deepEqual([chip.textContent, chip.className, chip.getAttribute("aria-hidden")], ["+1.51", "chip w", "true"]);
       assert.deepEqual(texts(s.element("estimate"), "p"), ["plus 1.51, White is better", "Queen's estimate after 4.Nxe5"]);
       assert.equal(s.element("estimate").querySelector("p .sr").textContent, "plus 1.51, ");
       // Headings and lists are real elements.
-      assert.deepEqual(texts(s.element("card"), "h4").slice(0, 4), ["Main line", "Why 4.Nxe5", "Key idea", "Other moves"]);
+      assert.deepEqual(texts(s.element("card"), "h4").slice(0, 4), ["Why 4.Nxe5", "Main line", "Key idea", "Other moves"]);
       assert.deepEqual(texts(s.element("why"), "ul > li"), BEST.card.why);
       assert.equal(s.element("line").textContent, "4.Nxe5 Qf6 5.O-O Ne6 6.d4 d6");
       assert.deepEqual(texts(s.element("line"), "span"), ["4.Nxe5 Qf6", "5.O-O Ne6", "6.d4 d6"], "one unit per move number");
@@ -629,7 +580,7 @@ function runPanelTests(test) {
       assert.equal(s.element("headline").textContent, "Queen agrees with 3.Bc4");
       assert.equal(s.element("verdict"), null, "\"This is its explanation.\" is gone when Why follows");
       assert.equal(s.element("played"), null);
-      assert.deepEqual(parts(s), ["estimate", "position", "why", "others", "full", "by"]); // no key idea: Queen stated none
+      assert.deepEqual(parts(s), ["estimate", "why", "position", "others", "full", "by"]); // no key idea: Queen stated none
       assert.equal(s.element("why").querySelector("h4").textContent, "Why 3.Bc4");
       assert.deepEqual(texts(s.element("others"), ".mv"), ["3.Bb5", "3.d4"]);
       assert.deepEqual(texts(s.element("others"), "li"), ["3.Bb5 Also goodPins the knight.", "3.d4 "], "a move with nothing said about it is listed bare");
@@ -640,7 +591,7 @@ function runPanelTests(test) {
     try {
       assert.equal(s.element("headline").textContent, "3.Bc4 was played. Queen prefers 3.Bb5.");
       assert.equal(s.element("verdict"), null, "the note itself follows, so no line announces it");
-      assert.deepEqual(parts(s), ["played", "estimate", "position", "why", "others", "full", "by"]);
+      assert.deepEqual(parts(s), ["played", "estimate", "why", "position", "others", "full", "by"]);
       assert.equal(s.element("played").querySelector("h4").textContent, "Queen on 3.Bc4");
       assert.deepEqual([...s.element("played").querySelectorAll(".tag")].map((t) => [t.textContent, t.className]), [["Also good", "tag good"]]);
       assert.equal(s.element("played").querySelector("p").textContent, "Develops the bishop toward f7.");
@@ -661,7 +612,7 @@ function runPanelTests(test) {
       try {
         assert.equal(s.element("verdict").textContent, "This explains Bb5. Queen can't judge Bc4 directly.");
         assert.equal(s.element("played"), null);
-        assert.deepEqual(parts(s), ["estimate", "position", "why", "others", "full", "by"]);
+        assert.deepEqual(parts(s), ["estimate", "why", "position", "others", "full", "by"]);
         assert.deepEqual(texts(s.element("others"), ".mv"), moves);
       } finally { await s.close(); }
     }
@@ -796,7 +747,7 @@ function runPanelTests(test) {
       const card = s.element("card");
       const own = new Set(["SECTION", "DIV", "H4", "P", "UL", "LI", "SPAN", "B", "DETAILS", "SUMMARY", "BUTTON"]); // BUTTON: a move in the main line
       for (const el of card.querySelectorAll("*")) if (!s.element("analysis").contains(el) && !s.element("board").contains(el) && el !== s.element("board")) assert(own.has(el.tagName), el.tagName);
-      for (const el of s.element("board").querySelectorAll("*")) assert(["rect", "path", "text"].includes(el.tagName) && el.children.length === 0, el.tagName);
+      for (const el of s.element("board").querySelectorAll("*")) assert(el.tagName === "g" ? el.parentNode === s.element("board") : ["rect", "path", "text"].includes(el.tagName) && el.children.length === 0, el.tagName);
       // The only elements inside the short text are the glossary's own marks.
       for (const el of card.querySelectorAll('[data-testid="aq-why"] li, [data-testid="aq-idea"] p, [data-testid="aq-others"] li > p'))
         assert([...el.querySelectorAll("*")].every(isTerm), el.textContent);
@@ -1659,4 +1610,4 @@ function runPanelTests(test) {
   });
 }
 
-module.exports = { runPanelTests, panelFixture, logicStubs, assertSafeAnalysis, CARDS: { BEST, RULES, EXPLAIN } };
+module.exports = { runPanelTests, panelFixture, assertSafeAnalysis, CARDS: { BEST, RULES, EXPLAIN } };

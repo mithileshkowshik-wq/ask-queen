@@ -102,7 +102,7 @@ h3 { font: 500 21px/1.25 var(--serif); overflow-wrap: anywhere; }
 .guess label { font-size: 13px; font-weight: 600; }
 .guess .btn { flex: none; background: var(--ink); }
 .field { flex: 1 1 120px; min-width: 0; min-height: 36px; padding: 0 11px; border: 1px solid var(--edge); border-radius: 9px; background: var(--ink); font: 16px/1 var(--serif); }
-.field::placeholder { color: var(--dim); opacity: .7; }
+.field::placeholder { color: var(--dim); opacity: 1; }
 .field[aria-invalid="true"] { border-color: var(--amber); }
 .guess .sub { font-size: 12px; line-height: 1.45; }
 .guess .sub.bad { color: var(--amber); }
@@ -722,7 +722,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
     // Why the text isn't one legal move: nothing typed, two pieces that can make it, or no such move here.
     const why = (typed) => {
       const bare = (t) => t.replace(/^([KQRBN])[a-h1-8]{1,2}(?=x?[a-h][1-8])/, "$1").replace(/[^a-z0-9]/gi, "").toLowerCase();
-      const same = typed && C.legalMoves(fen).filter((san) => bare(san) === bare(typed)).slice(0, 2);
+      const same = typed && C.legalMoves(fen).filter((san) => bare(san) === bare(typed)).sort().slice(0, 2);
       return !typed ? "Type a move first, like Nf3."
         : same.length > 1 ? `More than one piece can make that move. Say which, like ${same.map(C.stripSan).join(" or ")}.`
         : `${typed} isn't a legal move here. Write it like Nf3, exd5 or O-O.`;
@@ -944,7 +944,7 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
         const pt = (along, across = 0) => `${(a[0] + ux * along - uy * across).toFixed(1)} ${(a[1] + uy * along + ux * across).toFixed(1)}`;
         kids.push(SVG("path", { class: "arrow", d: `M${pt(8, 2.3)}L${pt(len - 7, 2.3)}L${pt(len - 7, 6.5)}L${pt(len + 4)}L${pt(len - 7, -6.5)}L${pt(len - 7, -2.3)}L${pt(8, -2.3)}Z` }));
       }
-      el.replaceChildren(...kids);
+      el.replaceChildren(SVG("g", { "aria-hidden": "true" }, ...kids)); // the label says it all: the glyphs are not read out
       el.setAttribute("aria-label", label);
     };
     show();
@@ -1057,12 +1057,13 @@ summary { min-height: 24px; color: var(--dim); font-size: 13px; cursor: pointer;
             est.chip && deco(`chip ${est.side}`, est.chip),
             h("div", {}, h("p", {}, est.chip && h("span", { className: "sr", textContent: est.spoken }), est.words),
               h("p", { className: "sub", textContent: `Queen's estimate after ${ctx.lab(best)}` }))),
+          card && section("aq-why", `Why ${ctx.lab(best)}`, h("ul", { className: "why" }, card.why.map((w) => h("li", {}, plain(w))))),
+          // The board sits beside the line it plays through, after the reasons: the page's own board already shows the position.
           (board || moves) && h("div", { tid: "aq-position", className: "pos" }, board?.el,
             moves ? section("aq-main-line", "Main line", moves.el,
               counted && h("span", { tid: "aq-line-note", className: "sub", textContent: "Numbered from this position" }),
               boardNote && h("p", { tid: "aq-board-note", className: "hint", textContent: boardNote }))
             : h("p", { tid: "aq-board-note", className: "hint", textContent: boardNote })),
-          card && section("aq-why", `Why ${ctx.lab(best)}`, h("ul", { className: "why" }, card.why.map((w) => h("li", {}, plain(w))))),
           card?.idea && section("aq-idea", "Key idea", h("p", {}, plain(card.idea))),
           card?.others.length > 0 && section("aq-others", "Other moves", h("ul", { className: "cands" }, card.others.map((o) => h("li", { className: "cand" },
             h("div", {}, h("span", { className: "mv", textContent: ctx.lab(o.san) }), " ", tag(o)), reason(o))))),

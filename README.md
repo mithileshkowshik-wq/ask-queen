@@ -118,11 +118,11 @@ The answer is a short card, so you can take it in while you look at the board. F
   text, or the board has moved since.
 - **Queen's estimate**: a signed number in pawns in a small chip (light when White is ahead, dark when Black is) and
   who is better in words, for example "+1.51, White is better".
+- **Why 14...Bd7**: up to three short reasons.
 - **The board and the main line**: a small board of the position QUEEN analysed, seen from the side to move, with
   an arrow for QUEEN's move. Beside it is QUEEN's line as numbered moves, with its own move highlighted. Point at a
   move in the line, or tab to it, and the board shows the position after that move, with the move's two squares
   marked. Moving away puts the board back.
-- **Why 14...Bd7**: up to three short reasons.
 - **Key idea**: one line, when QUEEN states a plan.
 - **Other moves**: up to three moves from QUEEN's own list, each with a tag such as "Also good" or "Slightly worse"
   and one line.

@@ -7,38 +7,7 @@ const { chromium } = require("playwright");
 const { createMock, HOSTS } = require("./mock");
 const { selectors, uiFor } = require("./ui");
 const { SITES, XSS, START, OPENING, NC6, RECORDED_FEN, RECORDED_MOVES } = require("./fixtures");
-const { CARDS, logicStubs } = require("./panel");
-const background = require("../background.js");
-
-// TEMPORARY, until the 1.1 logic lands (docs/review/contract-1.1.md): which parts of it this checkout has. Where a
-// part is missing, the suite installs a stand-in in test setup only, never in shipped code:
-//   chess  AQChess.line, legalMoves and matchGuess: logicStubs() (test/panel.js) in the content scripts' world
-//   reply  the worker's reply ask: replyShim() below sends the best-move ask the contract says the worker makes
-//   token  the worker's { type: "tokenSaved" } message: the test sends it from the worker by hand
-//   prefs  getPrefs.guessFirst and glossary: the two "switched off" checks are skipped, and say so
-const LOGIC = {
-  chess: typeof globalThis.AQChess?.line === "function",
-  reply: background.validAsk({ type: "ask", mode: "reply", fen: START, moves: "", played: "e4",
-    snapshot: { placement: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR", side: "b" }, fresh: false }) === true,
-  token: /tokenSaved/.test(fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8")),
-  prefs: /guessFirst/.test(fs.readFileSync(path.join(__dirname, "..", "background.js"), "utf8")),
-};
-// The reply ask as the contract defines it: Queen's best move in the position after `played`, with the history
-// moves + [played], and the result marked replyTo.
-function replyShim() {
-  const connect = chrome.runtime.connect.bind(chrome.runtime);
-  chrome.runtime.connect = (info) => {
-    const port = connect(info);
-    let played = null;
-    return { onDisconnect: port.onDisconnect, disconnect: () => port.disconnect(),
-      onMessage: { addListener: (cb) => port.onMessage.addListener((m) => cb(played && m.result ? { ...m, result: { ...m.result, replyTo: played } } : m)) },
-      postMessage: (m) => {
-        if (m?.mode === "reply") { played = m.played; m = { ...m, mode: "best", moves: (m.moves ? m.moves + " " : "") + m.played, played: null }; }
-        port.postMessage(m);
-      } };
-  };
-  return true;
-}
+const { CARDS } = require("./panel");
 const { fakeLanguageModel, BONY_REPLY, bony } = require("./format");
 
 const WAIT = 7000;
@@ -214,8 +183,6 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.equal(await page.locator("html").getAttribute("data-fixture"), id);
         const ui = uiFor(page);
         await ui("host").waitFor({ state: "attached" });
-        if (!LOGIC.chess) await isolated(page, "(" + logicStubs + ")()"); // temporary stand-ins, see LOGIC
-        if (!LOGIC.reply) await isolated(page, "(" + replyShim + ")()");
         return await fn(page, ui);
       } finally { await page.close(); }
     }
@@ -1017,7 +984,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.deepEqual(await steps.locator("strong").allTextContents(), ["Create a free account", "Create a read token", "Paste it here"]);
         assert.deepEqual(await steps.locator("a").evaluateAll((all) => all.map((a) => [a.href, a.target, a.rel])),
           [["https://huggingface.co/join", "_blank", "noopener noreferrer"], ["https://huggingface.co/settings/tokens", "_blank", "noopener noreferrer"]]);
-        assert.deepEqual(await options.evaluate(() => { const s = document.querySelector("#token"); return [s.matches("section:target"), s.contains(document.querySelector('[data-testid="opt-token"]')), Math.round(s.getBoundingClientRect().top)]; }),
+        assert.deepEqual(await options.evaluate(() => { const s = document.querySelector("#token"); return [s.matches("section:target"), s.contains(document.querySelector('[data-testid="opt-token"]')), Math.abs(Math.round(s.getBoundingClientRect().top))]; }),
           [true, true, 0]);
         assert.deepEqual(seriousOrCritical(await withAxe(options, () => axe.run())), []);
         await options.screenshot({ path: path.join(out, "options-token-guide.png") });
@@ -1026,11 +993,8 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await options.locator('[data-testid="opt-token"]').fill(token);
         await options.locator('[data-testid="opt-token-save"]').click();
         await until(async () => /Token saved\. A game tab that ran out of quota is asking again by itself\./.test(await options.locator('[data-testid="opt-token-status"]').textContent()));
-        // TEMPORARY, see LOGIC: until the worker sends it, the test sends the worker's message by hand.
-        if (!LOGIC.token) await (await worker(ctx)).evaluate(async () => {
-          for (const tab of await chrome.tabs.query({})) chrome.tabs.sendMessage(tab.id, { type: "tokenSaved" }).catch(() => {});
-        });
-        // No click on the game tab, which is in the background: it asks again and says why.
+        // The worker tells the tab whose ask ran out of quota. No click on that tab, which is in the background: it asks
+        // again and says why.
         await until(async () => /^Token saved\. Asking again…/.test(await ui("status").textContent()));
         await output(ui, "result", 15000);
         assert.deepEqual(posts(since).map((r) => r.auth), [undefined, "Bearer " + token]);
@@ -1055,7 +1019,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         };
         // Before any message each region is empty, rendered (not display: none) and in the accessibility tree.
         const regions = { "token-error": "alert", "token-status": "status", "primary-status": "status", "custom-error": "alert", "custom-status": "status",
-          "ai-error": "alert", "ai-status": "status", "answers-status": "status" };
+          "ai-error": "alert", "ai-status": "status", "answers-status": "status", "panel-status": "status" };
         for (const [id, role] of Object.entries(regions)) {
           assert.deepEqual(await t(id).evaluate((el) => [el.getAttribute("role"), el.textContent, el.checkVisibility(), getComputedStyle(el).display !== "none"]),
             [role, "", true, true], id);
@@ -1119,22 +1083,22 @@ async function runBrowser(extension, temp, out, test, packaged) {
     const before = { evaluationText: "White is slightly better by approximately 0.3 pawns.", criticalLine: "3.Bb5 a6 4.Ba4 Nf6" };
     const cardCases = [
       // [name, fixture, mock plan, ask, what the stand-in AQ.tidy() adds, headline, the card's parts in order]
-      ["card-best-move", "lichess-recorded", "ok", "best", CARDS.BEST, "Queen plays 4.Nxe5", ["estimate", "position", "why", "idea", "others", "full", "by"]],
-      ["card-best-move-rules", "lichess-recorded", "ok", "best", CARDS.RULES, "Queen plays 4.Nxe5", ["estimate", "position", "why", "idea", "others", "full", "by"]],
+      ["card-best-move", "lichess-recorded", "ok", "best", CARDS.BEST, "Queen plays 4.Nxe5", ["estimate", "why", "position", "idea", "others", "full", "by"]],
+      ["card-best-move-rules", "lichess-recorded", "ok", "best", CARDS.RULES, "Queen plays 4.Nxe5", ["estimate", "why", "position", "idea", "others", "full", "by"]],
       ["card-explain-agree", "lichess-analysis", "agree", "explain", { ...CARDS.EXPLAIN, ...before, criticalLine: "3.Bc4 Bc5 4.c3", promising: ["Bb5", "d4"],
         card: { source: "nano", played: null, why: ["Develops the bishop toward f7.", "Prepares to castle."], idea: "Castle, then build the center with c3 and d4.",
           others: [{ san: "Bb5", tag: "Also good", reason: "Pins the knight that defends e5." }, { san: "d4", tag: "Slightly worse", reason: "Opens the center before White has castled." }] } },
-        "Queen agrees with 3.Bc4", ["estimate", "position", "why", "idea", "others", "full", "by"]],
+        "Queen agrees with 3.Bc4", ["estimate", "why", "position", "idea", "others", "full", "by"]],
       ["card-explain-disagree", "lichess-analysis", "ok", "explain", { ...CARDS.EXPLAIN, ...before }, "3.Bc4 was played. Queen prefers 3.Bb5.",
-        ["played", "estimate", "position", "why", "others", "full", "by"]],
+        ["played", "estimate", "why", "position", "others", "full", "by"]],
       ["card-explain-disagree-unlisted", "lichess-analysis", "ok", "explain", { ...CARDS.EXPLAIN, ...before, promising: ["d4"], card: { ...CARDS.EXPLAIN.card, played: null } },
         "3.Bc4 was played. Queen prefers 3.Bb5.",
-        ["estimate", "position", "why", "others", "full", "by"]],
+        ["estimate", "why", "position", "others", "full", "by"]],
       ["card-board-only", "lichess-board-side", "board-line", "best", { promising: ["c5", "e6"], evaluationText: "Equal for White and Black: the position is balanced.",
         estimate: { ahead: null, words: "About equal", number: null },
         card: { source: "mixed", played: null, why: ["Meets e4 in the center and frees the bishop.", "After 2.Nf3 Black defends the pawn with 2...Nc6."], idea: "Develop the pieces, then castle.",
           others: [{ san: "c5", tag: "Also good", reason: "Fights for d4 from the side." }, { san: "e6", tag: "Slightly worse", reason: "Solid, but it shuts in the bishop on c8." }] } },
-        "Queen plays e5", ["estimate", "position", "why", "idea", "others", "full", "by"]],
+        "Queen plays e5", ["estimate", "why", "position", "idea", "others", "full", "by"]],
       ["card-no-clear-move", "lichess-analysis", "truncated", "best", { card: null, estimate: null, promising: [] }, "Queen didn't name a clear move", ["position", "no-card", "full"]],
     ];
     for (const [name, id, plan, ask, extra, headline, parts] of cardCases) {
@@ -1171,8 +1135,9 @@ async function runBrowser(extension, temp, out, test, packaged) {
             const spoken = await ui("card").ariaSnapshot();
             assert.match(spoken, /- paragraph: plus 1\.51, White is better\s+- paragraph: Queen's estimate after 4\.Nxe5/);
             assert.doesNotMatch(spoken, /\+1\.51/);
-            assert.match(spoken, /- heading "Why 4\.Nxe5" \[level=4\]\s+- list:\s+- listitem: Captures the central pawn/);
-            assert.match(spoken, /- heading "Main line" \[level=4\]\s+- paragraph: 4\.Nxe5 Qf6 5\.O-O Ne6 6\.d4 d6/);
+            // The board is one labelled picture, each move of the line is a button, and a glossary mark is a term.
+            assert.match(spoken, /img "Board from White''s side: Position after 3\.\.\.Nd4\. An arrow marks Queen''s move 4\.Nxe5, from f3 to e5\."'\s+- heading "Main line" \[level=4\]\s+- paragraph:\s+- text: "?4\."?\s+- button "Nxe5"\s+- button "Qf6"\s+- text: "?5\."?\s+- button "O-O"\s+- button "Ne6"\s+- text: "?6\."?\s+- button "d4"\s+- button "d6"/);
+            assert.match(spoken, /- heading "Why 4\.Nxe5" \[level=4\]\s+- list:\s+- listitem:\s+- text: Captures the central pawn, giving White a\s+- term: material\s+- text: edge\./);
             assert.match(spoken, /- heading "Other moves" \[level=4\]\s+- list:\s+- listitem:/);
             assert.match(spoken, /Queen's full answer/);
             // A move number never wraps away from its moves: each unit of the line is unbreakable.
@@ -1197,7 +1162,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
             // The verdict, the estimate, the reasons and the line are on the panel's first screen at 800 px tall.
             await page.setViewportSize({ width: 1280, height: 800 });
             const floor = (await ui("footer").boundingBox()).y;
-            for (const part of ["headline", "estimate", "why", "main-line"]) {
+            for (const part of ["headline", "estimate", "why", "line"]) {
               const box = await ui(part).boundingBox();
               assert(box.y + box.height <= floor, part + " is below the first screen");
             }
@@ -1267,8 +1232,9 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await page.keyboard.press("Enter");
         await ui("guess").waitFor();
         assert(await active("best"), "the field does not take focus: it stays on the button that was pressed");
-        assert.match(await ui("out").ariaSnapshot(), /- text: What would you play\?\s+- textbox "What would you play\?"\s+- button "Guess"\s+- status: Write it like Nf3, exd5 or O-O\. Your guess stays on this device\./);
+        assert.match(await ui("out").ariaSnapshot(), /- text: What would you play\?\s+- textbox "What would you play\?":\s+- \/placeholder: Your move\s+- button "Guess"\s+- status: Write it like Nf3, exd5 or O-O\. Your guess stays on this device\./);
         await shot(page, "guess-field");
+        await ui("best").focus(); // the scan moved the panel in the page, which drops focus
         for (let i = 0; i < 12 && !await active("guess-input"); i++) await page.keyboard.press("Tab");
         assert(await active("guess-input"), "Tab reaches the field");
         // Letters, arrows and the site's usual hotkeys go into the field and nowhere else.
@@ -1280,6 +1246,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.equal(await ui("guess-input").getAttribute("aria-invalid"), "true");
         assert(await active("guess-input"));
         await shot(page, "guess-hint");
+        await ui("guess-input").focus(); // the scan moved the panel in the page, which drops focus
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type("nf6");
         await page.keyboard.press("Enter");
@@ -1288,22 +1255,23 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await shot(page, "guess-locked");
         assert.deepEqual(await page.evaluate(() => [window.siteShortcutCount, window.siteEarlyKeys]), [0, 0], "no key event reached a site listener");
         assert.deepEqual(await layoutProblems(page, selectors.host), []);
-        assert.equal(posts(since).length, 1);
+        await until(() => posts(since).length === 1); // the worker spaces its requests two seconds apart
         assert.doesNotMatch(JSON.stringify(posts(since).map((r) => r.body)), /Nf6|Nf9|guess/i, "the guess is not in the request");
         // The answer: the guess is final, and the card says how it compares.
         await ui("cancel").click();
         mock.setPlan("ok");
         await slowTidy(page, 1500);
         await ui("best").click();
-        await ui("guess-input").fill("Bc5");
+        await ui("guess-input").fill("Rb8"); // a move Queen's text doesn't mention, so it can be looked for afterwards
         await ui("guess-submit").click();
         await output(ui, "result", 15000);
-        assert.equal(await ui("guess-result").textContent(), "You guessed Bc5. Queen plays Be7.");
+        assert.equal(await ui("guess-result").textContent(), "You guessed Rb8. Queen plays Be7.");
         assert.equal(await ui("guess").count(), 0);
         await shot(page, "guess-result");
-        assert.doesNotMatch(JSON.stringify(posts(since).map((r) => r.body)), /Bc5|guess/i);
+        assert.doesNotMatch(JSON.stringify(posts(since).map((r) => r.body)), /Rb8|guess/i);
         const stored = await (await worker(ctx)).evaluate(() => chrome.storage.local.get(null).then(JSON.stringify));
-        assert.doesNotMatch(stored, /Bc5|Nf6|guess"/, "the guess is not stored, with the saved answer or anywhere else");
+        assert.match(stored, /Be7/, "the answer is saved");
+        assert.doesNotMatch(stored, /Rb8|"guess"/, "the guess is not stored, with the saved answer or anywhere else");
       });
     });
 
@@ -1319,7 +1287,11 @@ async function runBrowser(extension, temp, out, test, packaged) {
         const box = await board.boundingBox();
         assert.deepEqual([Math.round(box.width), Math.round(box.height)], [176, 176]);
         assert.equal(await label(), home);
-        assert.match(await ui("position").ariaSnapshot(), /- img "Board from White's side: Position after 3\.\.\.Nd4\./);
+        // To a screen reader the board is one labelled picture: its 32 glyphs are not read out.
+        const spoken = await ui("position").ariaSnapshot();
+        assert.match(spoken, /img "Board from White''s side: Position after 3\.\.\.Nd4\. An arrow marks Queen''s move 4\.Nxe5, from f3 to e5\."/);
+        assert.doesNotMatch(spoken, /[♚♛♜♝♞♟]/);
+        assert.match(spoken, /- heading "Main line" \[level=4\]\s+- paragraph:\s+- text: "?4\."?\s+- button "Nxe5"\s+- button "Qf6"/);
         // Every piece is a glyph that fits its 22 px square: no image is fetched, and nothing in the board is focusable.
         const drawn = await board.evaluate((svg) => ({ texts: svg.querySelectorAll("text").length, images: svg.querySelectorAll("image, use, [href]").length,
           sizes: [...svg.querySelectorAll("text")].map((t) => t.getBBox()).map((b) => [Math.round(b.width), Math.round(b.height)]),
@@ -1387,6 +1359,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await placed(move);
         await cardAxe(page, "glossary-tip");
         await shot(page, "glossary-tip");
+        await move.focus(); // the scans moved the panel in the page, which drops focus
         await page.keyboard.press("Tab");
         assert.equal(await tip.textContent(), "Having both bishops when the opponent doesn't, which usually helps in open positions.", "Tab goes on to the next term");
         await ui("full").locator("summary").focus();
@@ -1398,6 +1371,8 @@ async function runBrowser(extension, temp, out, test, packaged) {
         // 320 px: the tooltip is still inside the panel.
         await page.setViewportSize({ width: 320, height: 900 });
         await sleep(250);
+        await ui("others").locator(".term").last().scrollIntoViewIfNeeded(); // scrolling hides the tooltip, so scroll first
+        await sleep(200);
         await ui("others").locator(".term").last().hover();
         await tip.waitFor();
         await placed(ui("others").locator(".term").last());
@@ -1456,7 +1431,10 @@ async function runBrowser(extension, temp, out, test, packaged) {
         assert.deepEqual([await t("guess-first").isChecked(), await t("glossary").isChecked()], [true, true]);
         assert.deepEqual(await stored(), {}, "nothing is written until a switch is used");
         assert.equal(await t("panel-status").textContent(), "");
-        assert.match(await page.locator("main").ariaSnapshot(), /- heading "In the panel" \[level=2\]\s+- checkbox "Let me guess first" \[checked\]\s+- text: Let me guess first[^\n]*\s+- checkbox "Explain chess terms" \[checked\]/);
+        const spoken = await page.getByRole("region", { name: "In the panel" }).ariaSnapshot();
+        assert.match(spoken, /- heading "In the panel" \[level=2\]\s+- checkbox "Let me guess first" \[checked\]/);
+        assert.match(spoken, /- checkbox "Explain chess terms" \[checked\]/);
+        assert.match(await t("guess-first").evaluate((el) => document.getElementById(el.getAttribute("aria-describedby")).textContent), /Your guess stays on this device and isn't saved\.$/);
         await t("guess-first").focus();
         await page.keyboard.press("Space");
         await until(async () => await t("panel-status").textContent() === "Guess first: off. It applies the next time you open the panel.");
@@ -1468,8 +1446,8 @@ async function runBrowser(extension, temp, out, test, packaged) {
         await page.screenshot({ path: path.join(out, "options-in-the-panel.png") });
         await page.reload();
         assert.deepEqual([await t("guess-first").isChecked(), await t("glossary").isChecked()], [false, false], "the page shows what is stored");
-        // The panel follows them through the background's getPrefs. (Skipped until the logic lands: see LOGIC.)
-        if (LOGIC.prefs) await withPage("lichess-recorded", async (game, ui) => {
+        // The panel follows them through the background's getPrefs.
+        await withPage("lichess-recorded", async (game, ui) => {
           mock.setPlan("backup"); // a second or so of thinking
           await ui("launcher").click();
           await ui("best").click();

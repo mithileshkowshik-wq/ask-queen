@@ -34,7 +34,7 @@ No new permissions. One new kind of ask, which sends the same data as the others
 - **A sleeping server is retried for you.** "Queen's server is waking up" now counts down 30 seconds and asks again,
   with **Try now** and **Cancel**. It does this twice at most for one question, and only while the panel is open and
   its tab is showing. After that, the plain **Try again** is back.
-- **The card's order.** The main line now sits beside the board, above the reasons.
+- **The main line sits beside the board**, in the same place in the card as before.
 - **The privacy policy** covers the reply ask, the two automatic repeats above, and says that guesses and chess-term
   explanations stay on the device.
 
