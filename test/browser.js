@@ -166,7 +166,7 @@ async function runBrowser(extension, temp, out, test, packaged) {
       mock.setPlan(plan);
       const running = await worker(ctx);
       await running.evaluate(({ sequence, settings }) => chrome.storage.local.set({
-        primary: "boneyland", firstUseSeen: true, token: "", tokenFor: [`https://cache-${sequence}.hf.space`],
+        primary: "boneyland", firstUseSeen: true, ratingSeen: true, token: "", tokenFor: [`https://cache-${sequence}.hf.space`],
         dock: "right", ...settings,
       }), { sequence: ++id, settings });
       return { since: mock.calls.length };
@@ -618,29 +618,19 @@ async function runBrowser(extension, temp, out, test, packaged) {
       });
     });
 
-    for (const backupWorks of [false, true]) {
-      await test("Browser Timeout: primary aborts at 45 seconds and backup " + (backupWorks ? "answers" : "times out at 90 s"), async () => {
-        const { since } = await setup(backupWorks ? "timeout-backup" : "timeout");
-        await withPage("lichess-analysis", async (page, ui) => {
-          await ui("launcher").click();
-          await ui("best").click();
-          await until(() => get(since)?.aborted, 53000);
-          const primary = get(since);
-          assert(Math.abs(primary.aborted - primary.started - 45000) <= 2500);
-          await until(() => get(since, "hugging-apps"));
-          assert.deepEqual(posts(since).map((r) => r.server), ["boneyland", "hugging-apps"]);
-          if (backupWorks) {
-            await output(ui, "result");
-            assert.match(await ui("result-footer").textContent(), /hugging-apps/i);
-          } else {
-            await code(ui, "timeout", 53000);
-            const backup = get(since, "hugging-apps");
-            assert(Math.abs(backup.aborted - primary.started - 90000) <= 5000);
-            await shot(page, "error-timeout");
-          }
-        });
+    await test("Browser Timeout: an accepted job aborts at 45 seconds and reports a timeout without asking the backup", async () => {
+      const { since } = await setup("timeout");
+      await withPage("lichess-analysis", async (page, ui) => {
+        await ui("launcher").click();
+        await ui("best").click();
+        await until(() => get(since)?.aborted, 53000);
+        const primary = get(since);
+        assert(Math.abs(primary.aborted - primary.started - 45000) <= 2500);
+        await code(ui, "timeout", 8000);
+        assert.deepEqual(posts(since).map((r) => r.server), ["boneyland"]);
+        await shot(page, "error-timeout");
       });
-    }
+    });
 
     for (const action of ["cancel", "close", "navigate", "tab"]) {
       await test("Browser streaming mock observes abort on " + action, async () => {

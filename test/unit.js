@@ -328,6 +328,31 @@ function runUnits(test) {
     for (const raw of [[], [{}], [{ ...F.boneylandSuccess, best_move_san: 1 }], [{ ...F.boneylandSuccess, analysis: {} }]])
       assert.throws(() => bg.normalized(raw, "boneyland", req, "boneyland", 1), { code: "bad_response" });
   });
+  test("Queen's move must be legal in Queen's position, and the shown line must replay from it", () => {
+    const req = makeRequest("best", F.START, F.OPENING.join(" "), { position: F.ITALIAN });
+    const norm = (extra) => bg.normalized([{ ...F.boneylandSuccess, ...extra }], "boneyland", req, "boneyland", 1);
+    // Strict SAN that no black piece can play in the Italian: not Queen's move; the prose (3...Be7) is used instead.
+    for (const san of ["Nxe4", "O-O"]) {
+      assert.deepEqual(norm({ best_move_san: san, best_move_uci: null }).best, { san: "Be7", uci: "f8e7", source: "prose_verified" }, san);
+      const unverified = norm({ best_move_san: san, best_move_uci: null, critical_line_uci: [], critical_line_san: "" });
+      assert.deepEqual([unverified.best, unverified.suggestion], [null, { san: "Be7", source: "prose_unverified" }], san);
+    }
+    // An illegal prose move is neither Queen's move nor a suggestion.
+    const none = norm({ best_move_san: "O-O", best_move_uci: null, critical_line_uci: ["e8g8"], analysis: "The best move is 3...O-O." });
+    assert.deepEqual([none.best, none.suggestion], [null, null]);
+    assert.equal(norm({}).best.san, "Be7");
+    // The line: cut at its first illegal ply only while it still starts with the best move, otherwise dropped.
+    assert.equal(norm({ critical_line_san: "3...Be7 4.O-O Nf6 5.Qxf7 d6" }).criticalLine, "3...Be7 4.O-O Nf6");
+    assert.equal(norm({ critical_line_san: "3...Be7 4.O-O O-O 5.Nc3" }).criticalLine, "3...Be7 4.O-O", "castling through the knight");
+    assert.equal(norm({ critical_line_san: "3...Nf6 4.Qxf7" }).criticalLine, null, "a cut line must start with the best move");
+    assert.equal(norm({ critical_line_san: "3...O-O 4.d3" }).criticalLine, null);
+    assert.equal(norm({ critical_line_san: "3...Nf6 4.d3" }).criticalLine, "3...Nf6 4.d3", "a fully legal line is kept as before");
+    assert.equal(norm({ best_move_san: "Nxe4", critical_line_uci: [], analysis: "Unclear.", critical_line_san: "3...Be7 4.Ke3" }).criticalLine, null,
+      "no best move: only a fully legal line is shown");
+    // Queen's candidate list stays legal and leaves out the best move (format.candidates replays each one).
+    const listed = norm({ analysis: F.boneylandSuccess.analysis + "\nPROMISING_MOVES: 3... Nxe4 3... Be7 3... Nf6 3... O-O 3... d5" });
+    assert.deepEqual(listed.promising, ["Nf6", "d5"]);
+  });
   test("Provider text drops well-formed HTML, SVG and model tokens but keeps a lone '<'", () => {
     const clean = bg.plainAnalysis(F.XSS.join("\n"), "b");
     assert.doesNotMatch(clean, /<(?:svg|img|script|PIECE|SQUARE|b>)|DROP_SVG/i);
@@ -548,12 +573,13 @@ function runUnits(test) {
       if (field === "analysis") assert(r.analysis.length <= 20000);
       else assert.equal(field === "evaluation" ? r.evaluationText : r[field], null, api + " " + field);
     }
-    // Under the caps nothing changes: a 1,900-character sentence and a 60-move line are kept.
+    // Under the caps nothing changes: a 1,900-character sentence and a legal 60-move line are kept.
     const long = "White is better " + "and so on ".repeat(188);
-    const kept = bg.normalized([{ ...F.boneylandSuccess, evaluation: long, critical_line_san: "3...Be7 4.O-O ".repeat(30) + "Nf6" }],
+    const kept = bg.normalized([{ ...F.boneylandSuccess, evaluation: long, critical_line_san: "3...Be7 4.O-O" + " Nf6 Re1 Ng8 Rf1".repeat(29) + " Nf6" }],
       "boneyland", req, "boneyland", 1);
     assert.equal(kept.evaluationText, long.trim());
-    assert.match(kept.criticalLine, /^3\.\.\.Be7 4\.O-O Be7/);
+    assert.match(kept.criticalLine, /^3\.\.\.Be7 4\.O-O Nf6 5\.Re1 Ng8 6\.Rf1 Nf6/);
+    assert.equal(kept.criticalLine.replace(/\d+\.(?:\.\.)?/g, "").split(" ").length, 119);
   });
   test("A result rendered after the board marks the cached gate for a recompute; other page churn does not (Fable round 5)", async () => {
     for (const [id, area, html] of [

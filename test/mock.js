@@ -52,7 +52,7 @@ function payload(data, plan, api, auth = "") {
   }
   if (plan === "bad_response") answer.best_move_san = 5;
   if (api === "analyze") {
-    const recorded = fen === F.ITALIAN && ["ok", "survival", "timeout-backup", "backup"].includes(plan);
+    const recorded = fen === F.ITALIAN && ["ok", "survival", "backup"].includes(plan);
     return recorded ? F.hugging : [F.hugging[0], F.hugging[1], answer.analysis, answer];
   }
   return [answer];
@@ -110,13 +110,13 @@ async function createMock(dir) {
     const selected = saved.plan;
     if (selected === "illegal_position") return res.end(sseError("Illegal move in supplied position"));
     if (selected === "game_over") return res.end(sseError("The game is already over"));
-    if (["cancel", "timeout"].includes(selected) || selected === "timeout-backup" && serverName === "boneyland") return;
+    if (["cancel", "timeout"].includes(selected)) return;
     const answer = complete(payload(saved.data, selected, route[1], call.auth));
     if (selected === "survival") {
       for (let at = 1000; at < 90000; at += 10000) timers.push(setTimeout(() => res.write(heartbeat), at));
       timers.push(setTimeout(() => res.end(answer), 90000));
     } else {
-      const pause = selected === "backup" || selected === "timeout-backup" ? 1200 : 250;
+      const pause = selected === "backup" ? 1200 : 250;
       timers.push(setTimeout(() => res.end(answer), pause));
     }
   }

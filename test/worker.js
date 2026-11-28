@@ -115,7 +115,7 @@ function runWorkerTests(test) {
     assert.deepEqual(w.accesses, ["TRUSTED_CONTEXTS", "TRUSTED_CONTEXTS"]);
     await w.message({ type: "setPrefs", prefs: { firstUseSeen: true, dock: "left", token: "hf_other" } });
     assert.equal(settings.token, "hf_demoToken");
-    assert.deepEqual(JSON.parse(JSON.stringify(await w.message({ type: "getPrefs" }))), { firstUseSeen: true, dock: "left", shortcut: "Alt+Q", workerFormats: false });
+    assert.deepEqual(JSON.parse(JSON.stringify(await w.message({ type: "getPrefs" }))), { firstUseSeen: true, dock: "left", shortcut: "Alt+Q", workerFormats: false, askRating: false });
   });
   test("Worker strips check and annotation marks before sending SAN to the Space", async () => {
     const w = worker(normal);
@@ -244,10 +244,10 @@ function runWorkerTests(test) {
     const posts = w.output.filter((r) => r.init.method === "POST");
     assert.equal(posts[1].time - posts[0].time, 2000);
     assert.notEqual(JSON.parse(posts[0].init.body).data[4], JSON.parse(posts[1].init.body).data[4]);
-    await w.clock.advance(900000);
-    const expired = w.open(best);
+    await w.clock.advance(2000);
+    const afterFresh = w.open(best);
     await w.clock.advance(0);
-    assert.equal(expired.last.result.cached, false);
+    assert.equal(afterFresh.last.result.cached, false, "Ask again replaced the saved answer, and its answer isn't saved");
     assert.equal(w.output.filter((r) => r.init.method === "POST").length, 3);
   });
   test("Worker survives 90 s of bytes, including heartbeat and partial lines, with keepalives and 60 s status", async () => {
@@ -263,25 +263,46 @@ function runWorkerTests(test) {
     assert.equal(p.last.result.server, "boneyland");
     assert.equal(p.last.result.seconds, 90);
   });
-  for (const backupAnswers of [false, true]) {
-    test("Worker aborts at 45 s and " + (backupAnswers ? "gets a backup answer" : "reports two timeouts at 90 s"), async () => {
-      const aborted = [];
-      const w = worker((request, clock) => request.init.method === "POST" ? start() :
-        backupAnswers && request.url.includes("hugging-apps") ? normal(request) : stream(request, clock, { aborted }));
+  test("Worker aborts a silent accepted job at 45 s and reports a timeout without sending it to the backup", async () => {
+    const aborted = [];
+    const w = worker((request, clock) => request.init.method === "POST" ? start() :
+      request.url.includes("hugging-apps") ? normal(request) : stream(request, clock, { aborted }));
+    const p = w.open(best);
+    await w.clock.advance(44999);
+    assert.equal(aborted.length, 0);
+    assert.equal(w.output.length, 2);
+    await w.clock.advance(1);
+    assert.deepEqual(aborted[0], { at: 45000, code: "timeout" });
+    await w.clock.advance(5000);
+    assert.equal(w.output.length, 2, "the backup gets no copy of a job the primary accepted");
+    assert.equal(p.responses.some((m) => m.status === "backup"), false);
+    assert.deepEqual(p.last.error, { code: "timeout", detail: bg.CODES.timeout, server: "boneyland" });
+  });
+  // Before the Space accepts the job (no event_id) any transient failure goes to the backup; after it, only a clear
+  // rejection does (a sleeping Space, an error event naming one). A lost stream is reported for the user to retry.
+  const accepted = [
+    ["the submit gets a 502", false, () => new Response("", { status: 502 })],
+    ["the submit fails at the network", false, () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the submit times out", false, (r) => new Promise((_, reject) => r.init.signal.addEventListener("abort", () => reject(r.init.signal.reason)))],
+    ["the stream ends with no complete", true, () => new Response(wire("heartbeat", null))],
+    ["the stream breaks mid-way", true, (r, clock) => stream(r, clock, { chunks: [[10, wire("heartbeat", null)], [20, null]] })],
+    ["the stream sends an error event with no detail", true, () => new Response(wire("error", null))],
+    ["the stream GET fails at the network", true, () => Promise.reject(new TypeError("network error"))],
+    ["the stream GET gets a 404", true, () => new Response("", { status: 404 })],
+    ["the stream GET finds the Space asleep", false, () => new Response("<html>Sleeping</html>", { status: 503 })],
+    ["the stream reports the Space is starting", false, () => new Response(wire("error", "Space is starting, please wait"))],
+  ];
+  for (const [name, after, primary] of accepted) {
+    test("Worker " + (after ? "reports, without the backup, when " : "asks the backup when ") + name, async () => {
+      const submit = name.startsWith("the submit");
+      const w = worker((r, clock) => r.url.includes("boneyland") && (r.init.method === "POST") === submit ? primary(r, clock) : normal(r));
       const p = w.open(best);
-      await w.clock.advance(44999);
-      assert.equal(aborted.length, 0);
-      assert.equal(w.output.length, 2);
-      await w.clock.advance(1);
-      assert.deepEqual(aborted[0], { at: 45000, code: "timeout" });
-      assert.equal(w.output.filter((r) => r.init.method === "POST").length, 2);
-      assert(p.responses.some((m) => m.status === "backup"));
-      if (backupAnswers) assert.equal(p.last.result.server, "hugging-apps");
-      else {
-        await w.clock.advance(45000);
-        assert.deepEqual(aborted[1], { at: 90000, code: "timeout" });
-        assert.equal(p.last.error.code, "timeout");
-      }
+      await w.clock.advance(20000);
+      const servers = w.output.filter((r) => r.init.method === "POST").map((r) => r.url.split("/")[2].split("-queen")[0]);
+      assert.deepEqual(servers, after ? ["boneyland"] : ["boneyland", "hugging-apps"]);
+      assert.equal(p.responses.some((m) => m.status === "backup"), !after);
+      if (after) assert.deepEqual(p.last.error, { code: "unreachable", detail: bg.CODES.unreachable, server: "boneyland" });
+      else assert.equal(p.last.result.server, "hugging-apps");
     });
   }
   test("Worker aborts an unresponsive connect at 20 s and an active loop at 150 s overall", async () => {
@@ -368,14 +389,6 @@ function runWorkerTests(test) {
     assert.equal(w.output[0].init.headers.Authorization, "Bearer " + token);
     assert.doesNotMatch(JSON.stringify(p.responses).replace(/[*_\x60~]/g, ""), /SavedToken1234567890/);
   });
-  test("Worker tries backup on a stream with no complete", async () => {
-    const w = worker((r) => r.url.includes("boneyland") && r.init.method !== "POST"
-      ? new Response(wire("heartbeat", null)) : normal(r));
-    const p = w.open(best);
-    await w.clock.advance(0);
-    assert.equal(p.last.result.server, "hugging-apps");
-    assert(p.responses.some((m) => m.status === "backup"));
-  });
   test("Worker refuses malformed event IDs and redirects before issuing any follow-on request", async () => {
     const w = worker(() => Response.json({ event_id: "../a/path?skip=yes" }));
     const p = w.open(best);
@@ -383,6 +396,133 @@ function runWorkerTests(test) {
     assert.equal(p.last.error.code, "bad_response");
     assert.equal(w.output.length, 1);
     assert.equal(w.output[0].init.redirect, "error");
+  });
+  test("Saved answers outlive a worker restart and days, hold no token, and reset on a settings change", async () => {
+    const token = "hf_SavedToken1234567890";
+    const echo = { ...F.boneylandSuccess, analysis: "Your key is " + token + ". Develop the bishop." };
+    const reply = ({ url, init }) => init.method === "POST" ? start() :
+      new Response(answer(url, echo), { headers: { "content-type": "text/event-stream" } });
+    const settings = { token };
+    const first = worker(reply, settings), p = first.open(best);
+    await first.clock.advance(0);
+    assert.equal(p.last.result.cached, false);
+    assert.equal(settings.answers.length, 1);
+    assert.doesNotMatch(JSON.stringify(settings.answers), /SavedToken1234567890|hf_[A-Za-z0-9]{8}/, "no token in storage");
+    // A new worker (a restart) on the same storage, 29 days later.
+    const second = worker(reply, settings);
+    await second.clock.advance(29 * 86400e3);
+    const again = second.open(best);
+    await second.clock.advance(0);
+    assert.equal(again.last.result.cached, true);
+    assert.equal(again.last.result.analysis, p.last.result.analysis);
+    assert.equal(second.output.length, 0, "no request for a saved answer");
+    // Gone after 30 days.
+    const third = worker(reply, settings);
+    await third.clock.advance(30 * 86400e3);
+    const old = third.open(best);
+    await third.clock.advance(0);
+    assert.equal(old.last.result.cached, false);
+    // A new server choice clears what was saved, in storage too.
+    third.chrome.storage.onChanged.emit({ primary: { newValue: "hugging-apps" } }, "local");
+    await third.clock.advance(0);
+    assert.equal(settings.answers.length, 0);
+    // A token saved while no worker listened: a saved answer that holds its body is guarded again on the way out.
+    const later = {}, says = { ...F.boneylandSuccess, analysis: "White keeps LaterToken1234567890 in reserve." };
+    const before = worker(({ url, init }) => init.method === "POST" ? start() :
+      new Response(answer(url, says), { headers: { "content-type": "text/event-stream" } }), later);
+    before.open(best);
+    await before.clock.advance(0);
+    assert.match(JSON.stringify(later.answers), /LaterToken1234567890/);
+    later.token = "hf_LaterToken1234567890";
+    const after = worker(normal, later), shown = after.open(best);
+    await after.clock.advance(0);
+    assert.equal(shown.last.result.cached, true);
+    assert.doesNotMatch(JSON.stringify(shown.responses), /LaterToken1234567890/);
+    // Unreadable or broken storage only means nothing is saved.
+    const broken = worker(normal, { answers: "junk" });
+    broken.chrome.storage.local.set = async () => { throw new Error("QUOTA_BYTES quota exceeded"); };
+    const q = broken.open(best);
+    await broken.clock.advance(0);
+    assert.equal(q.last.result.cached, false);
+  });
+  test("Saved answers keep the 200 most recently used", async () => {
+    // Each reply answers the position asked about, so every answer is checked "ok" and saved.
+    let asked;
+    const echo = (r) => {
+      if (r.init.method === "POST") { asked = JSON.parse(r.init.body).data; return start(); }
+      const fen = globalThis.AQChess.replay(asked[0], asked[1] ? asked[1].split(" ") : []);
+      return new Response(wire("complete", [{ ...F.boneylandSuccess, fen }]), { headers: { "content-type": "text/event-stream" } });
+    };
+    const settings = {};
+    const w = worker(echo, settings);
+    const ask = async (moves) => {
+      const position = globalThis.AQChess.replay(F.START, moves ? moves.split(" ") : []);
+      const p = w.open(makeRequest("best", F.START, moves, { position }));
+      await w.clock.advance(2000);
+      assert.equal(p.last.result.positionCheck, "ok");
+      return p.last.result;
+    };
+    // 201 distinct keys: the same root with a different (legal) move list each time.
+    const lines = [""];
+    for (const a of ["a3", "a4", "b3", "b4", "c3", "c4", "d3", "d4", "e3", "e4", "f3", "f4", "g3", "g4", "h3", "h4", "Na3", "Nc3", "Nf3", "Nh3"])
+      for (const b of ["a6", "a5", "b6", "b5", "c6", "c5", "d6", "d5", "e6", "e5"]) lines.push(a + " " + b);
+    assert.equal(lines.length, 201);
+    for (const moves of lines) await ask(moves);
+    assert.equal(settings.answers.length, 200);
+    assert.equal((await w.message({ type: "answerCount" }, { url: "chrome-extension://test-extension/options.html" })).count, 200);
+    assert.equal((await ask("a3 a6")).cached, true, "a hit is now the most recently used");
+    assert.equal((await ask("")).cached, false, "the least recently used one was dropped");
+    assert.equal((await ask("a3 a5")).cached, false, "then the next oldest");
+    assert.equal((await ask("a3 a6")).cached, true);
+  });
+  test("Only the settings page may count or clear saved answers", async () => {
+    const settings = {};
+    const w = worker(normal, settings);
+    const p = w.open(best);
+    await w.clock.advance(0);
+    assert(p.last.result);
+    const page = { url: "chrome-extension://test-extension/options.html", tab: { id: 9 } };
+    const ignored = (msg, sender) => new Promise((resolve) => {
+      w.chrome.runtime.onMessage.emit(msg, sender, resolve);
+      setImmediate(() => resolve("ignored"));
+    });
+    for (const type of ["answerCount", "clearAnswers"]) {
+      assert.equal(await ignored({ type }, { id: "test-extension", frameId: 0, url: "https://lichess.org/analysis", tab: { id: 1 } }), "ignored", type);
+      assert.equal(await ignored({ type }, { id: "other", url: "chrome-extension://other/options.html" }), "ignored", type);
+      assert.equal(await ignored({ type }, { id: "test-extension", url: "https://evil.example/chrome-extension://test-extension/" }), "ignored", type);
+    }
+    assert.equal(await ignored({ type: "getPrefs" }, { id: "test-extension", ...page }), "ignored", "the settings page has its own messages");
+    const say = async (msg) => JSON.parse(JSON.stringify(await w.message(msg, page)));
+    assert.deepEqual(await say({ type: "answerCount" }), { count: 1 });
+    assert.deepEqual(await say({ type: "clearAnswers" }), { ok: true, cleared: 1 });
+    assert.equal(settings.answers.length, 0);
+    assert.deepEqual(await say({ type: "answerCount" }), { count: 0 });
+    const again = w.open(best);
+    await w.clock.advance(2000);
+    assert.equal(again.last.result.cached, false);
+  });
+  test("The rating prompt is asked for after 3 good answers until the panel marks it seen", async () => {
+    const settings = {};
+    const w = worker(normal, settings);
+    const prefs = async () => (await w.message({ type: "getPrefs" })).askRating;
+    const exact = { ...best, snapshot: { ...best.snapshot, castle: "KQkq", ep: "-" } };
+    for (const req of [best, best, { ...best, fresh: true }, { ...exact, snapshot: { ...exact.snapshot, castle: "kq" } }]) {
+      assert.equal(await prefs(), false);
+      const p = w.open(req);
+      await w.clock.advance(2000);
+      assert(p.last.result);
+    }
+    assert.equal(settings.answered, 2, "a saved answer and a position mismatch don't count");
+    const p = w.open(exact);
+    await w.clock.advance(2000);
+    assert.equal(p.last.result.cached, false);
+    assert.equal(settings.answered, 3);
+    assert.equal(await prefs(), true);
+    await w.message({ type: "setPrefs", prefs: { ratingSeen: true } });
+    assert.equal(settings.ratingSeen, true);
+    assert.equal(await prefs(), false);
+    await w.message({ type: "setPrefs", prefs: { ratingSeen: "yes", answered: 0 } });
+    assert.deepEqual([settings.ratingSeen, settings.answered], [true, 3]);
   });
   // The answer card in the worker: where Chrome exposes LanguageModel to the service worker, the card is written there.
   const ITALIAN_REPLY = JSON.stringify({ why: ["Develops the king's bishop to a natural square."],
@@ -451,7 +591,7 @@ function runWorkerTests(test) {
   test("Custom origin grants and token consent are checked independently, and other uses the other server", async () => {
     const origin = "https://queentest.hf.space";
     const prefs = { primary: "custom", custom: { origin, api: "boneyland" }, token: "hf_fictionalToken" };
-    const w = worker(normal, prefs, true);
+    const w = worker(normal, { ...prefs }, true);
     const p = w.open(best);
     await w.clock.advance(0);
     assert.equal(p.last.result.server, "custom");

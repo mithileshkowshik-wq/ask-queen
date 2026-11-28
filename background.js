@@ -22,6 +22,7 @@ const CODES = {
   all_unavailable: "The primary and backup servers were unavailable.",
 };
 const failure = (code) => Object.assign(new Error(CODES[code]), { code });
+const ANSWER_CAP = 200, ANSWER_TTL = 30 * 24 * 3600 * 1000; // saved answers: how many, and for how long
 
 // A 401/403 only means our token was refused when we sent one; otherwise the Space itself is unusable (transient).
 function classify(status, detail = "", sentToken = false) {
@@ -175,14 +176,17 @@ function normalized(out, api, req, server, seconds, token) {
   const lineUci = api === "boneyland" ? (Array.isArray(raw.critical_line_uci) ? raw.critical_line_uci[0] : undefined)
     : raw.critical_line && typeof raw.critical_line === "object" ? raw.critical_line.legal_steps?.[0]?.uci : undefined;
   const moveSource = typeof raw.move_source === "string" && /^[a-z_]{1,40}$/.test(raw.move_source) ? raw.move_source : "";
+  // A move is shown only when it replays legally from Queen's own position: an illegal structured move falls back to
+  // the prose, and an illegal prose move isn't shown at all.
+  const legal = (san) => chess.isStrictSan(san) && !!chess.replay(raw.fen, [san]);
   const prose = proseMove(analysis);
   let best = null, suggestion = null;
-  if (["best_move", "critical_line"].includes(moveSource) && chess.isStrictSan(raw.best_move_san)) {
+  if (["best_move", "critical_line"].includes(moveSource) && legal(raw.best_move_san)) {
     const uci = [raw.best_move_uci, lineUci].find((u) => chess.sanMatchesUci(raw.best_move_san, u, raw.fen));
     best = { san: raw.best_move_san, uci: uci ?? null, source: "structured" };
-  } else if (prose && chess.sanMatchesUci(prose, lineUci, raw.fen)) {
+  } else if (legal(prose) && chess.sanMatchesUci(prose, lineUci, raw.fen)) {
     best = { san: prose, uci: lineUci, source: "prose_verified" };
-  } else if (prose) suggestion = { san: prose, source: "prose_unverified" };
+  } else if (legal(prose)) suggestion = { san: prose, source: "prose_unverified" };
 
   // The model's EVALUATION sentence: boneyland's evaluation field, else (hugging-apps) the EVALUATION line of the
   // prose. After player/opponent → White/Black it must name a side; an "equal" sentence is shown as equal for both,
@@ -196,8 +200,14 @@ function normalized(out, api, req, server, seconds, token) {
   const line = typeof suppliedLine === "string"
     ? (suppliedLine.length > LINE_CAP ? "" : suppliedLine).replace(/\d+\.(?:\.\.)?/g, " ").trim().split(/\s+/).filter(Boolean)
     : Array.isArray(raw.critical_line?.legal_steps) ? raw.critical_line.legal_steps.map((step) => step?.san) : [];
-  const criticalLine = line.length && line.join(" ").length <= LINE_CAP && line.every(chess.isStrictSan)
-    ? line.map((san, i) => i && (i + (pos.side === "b")) % 2 ? san : chess.moveLabel(san, raw.fen, i)).join(" ") : null;
+  // The line must replay legally from Queen's position. It is cut at the first illegal ply only when it still starts
+  // with the best move; otherwise it is dropped.
+  const plies = line.join(" ").length <= LINE_CAP ? line : [];
+  let n = 0;
+  for (let at = raw.fen; n < plies.length && (at = chess.isStrictSan(plies[n]) && chess.replay(at, [plies[n]])); n++);
+  const shown = n === plies.length || (best && chess.sameMove(plies[0], best.san)) ? plies.slice(0, n) : [];
+  const criticalLine = shown.length
+    ? shown.map((san, i) => i && (i + (pos.side === "b")) % 2 ? san : chess.moveLabel(san, raw.fen, i)).join(" ") : null;
   // A replayed line gives the exact position Queen should have analysed, rights and en passant included.
   const asked = typeof req.moves === "string" && req.moves ? req.moves.split(" ") : [];
   const expected = chess.replay(req.fen, asked); // with no moves: the request root itself, compared field by field
@@ -293,6 +303,7 @@ async function callSpace(space, req, seed, onWaiting, signal) {
   const url = space.base + "/gradio_api/call/" + api;
   const data = [req.fen, req.moves, 2048, 0.6, seed];
   if (space.api === "hugging-apps") data.push("Analyze the position carefully and find the best move for player.");
+  let accepted = false;
   try {
     arm(20000);
     const start = await fetch(url, { ...init, method: "POST", body: JSON.stringify({ data }) });
@@ -302,6 +313,7 @@ async function callSpace(space, req, seed, onWaiting, signal) {
     let id;
     try { id = JSON.parse(text)?.event_id; } catch {}
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id) || /\s/.test(id)) throw failure("bad_response");
+    accepted = true;
     onWaiting();
     arm(45000);
     const res = await fetch(url + "/" + id, init);
@@ -321,7 +333,11 @@ async function callSpace(space, req, seed, onWaiting, signal) {
       if (done) throw failure("unreachable");
     }
   } catch (err) {
-    throw ctrl.signal.aborted ? ctrl.signal.reason : err.code && Object.hasOwn(CODES, err.code) ? err : failure("unreachable");
+    const out = ctrl.signal.aborted ? ctrl.signal.reason : err.code && Object.hasOwn(CODES, err.code) ? err : failure("unreachable");
+    // Once the Space has the job (an event_id), a lost stream or a timeout may leave its GPU still working on it, so
+    // the backup isn't asked as well: the user can ask again. A clear rejection (asleep, quota, busy) is not marked.
+    if (accepted && ["unreachable", "timeout"].includes(out?.code)) out.accepted = true;
+    throw out;
   } finally {
     clearTimeout(deadline);
     signal.removeEventListener("abort", cancel);
@@ -334,13 +350,30 @@ function startExtension() {
   const protectedStorage = protect();
   chrome.runtime.onInstalled.addListener(protect);
 
-  const cache = new Map(), cooldowns = new Map();
+  // Completed answers (scrubbed and guarded, so without the token) live in storage.local under "answers", as
+  // [key, { result, time }] pairs, least recently used first: loaded once on demand, then written through. A storage
+  // error means no saved answers, never a failed ask.
+  let answers = null;
+  const live = (hit) => Date.now() - hit?.time < ANSWER_TTL;
+  const loadAnswers = () => answers ??= protectedStorage.then(() => chrome.storage.local.get("answers"))
+    .then(({ answers: list }) => new Map((Array.isArray(list) ? list : []).filter((entry) => Array.isArray(entry) &&
+      typeof entry[0] === "string" && entry[1]?.result && live(entry[1]))), () => new Map());
+  const saveAnswers = (map) => chrome.storage.local.set({ answers: [...map] }).catch(() => {
+    map.clear();
+    return chrome.storage.local.set({ answers: [] }).catch(() => {});
+  });
+  const clearAnswers = () => {
+    answers = Promise.resolve(new Map());
+    return chrome.storage.local.set({ answers: [] }).catch(() => {});
+  };
+
+  const cooldowns = new Map();
   const lastServer = new Map();
   let settingsVersion = 0, active = null, lastStart = -Infinity, lastSeed = DEFAULT_SEED;
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && ["token", "primary", "custom", "tokenFor"].some((key) => key in changes)) {
-      // New settings (a token for a quota, another server) are a fresh start: no cached answers, no cooldowns.
-      cache.clear();
+      // New settings (a token for a quota, another server) are a fresh start: no saved answers, no cooldowns.
+      void clearAnswers();
       cooldowns.clear();
       settingsVersion++;
     }
@@ -349,6 +382,10 @@ function startExtension() {
   function senderAllowed(sender) {
     return sender?.id === chrome.runtime.id && sender.frameId === 0 &&
       /^https:\/\/(?:www\.chess\.com|lichess\.org)\//.test(sender.url || "");
+  }
+  // This extension's own pages (the settings page); never a content script, whose sender URL is the site's.
+  function pageAllowed(sender) {
+    return sender?.id === chrome.runtime.id && !!sender.url?.startsWith("chrome-extension://" + chrome.runtime.id + "/");
   }
   function send(client, data) {
     try { client.port.postMessage(data); } catch {}
@@ -382,15 +419,20 @@ function startExtension() {
       const servers = await getServers(req, last, settings);
       job.server = servers[0].name;
       signal.throwIfAborted();
-      const key = JSON.stringify([job.key, servers.map(({ name, base, api }) => [name, base, api]), version]);
+      const key = JSON.stringify([job.key, servers.map(({ name, base, api }) => [name, base, api])]);
+      const loaded = await loadAnswers();
+      signal.throwIfAborted();
+      const cache = version === settingsVersion ? loaded : new Map(); // cleared meanwhile: don't write the old ones back
       const hit = cache.get(key);
-      if (!req.fresh && hit && Date.now() - hit.time < 900000) {
-        cache.delete(key);
+      if (hit) cache.delete(key);
+      if (!req.fresh && live(hit)) {
         cache.set(key, hit);
-        keepResult(job, { ...hit.result, cached: true });
+        void saveAnswers(cache);
+        // Guarded again with today's token, in case it changed while the worker wasn't listening.
+        keepResult(job, { ...guard(scrub(hit.result, saved), saved), cached: true });
         return;
       }
-      if (hit) cache.delete(key);
+      if (hit) void saveAnswers(cache);
       // Where the worker writes the card, Nano's base session loads now, while Queen thinks (AQFormat.warm).
       if (typeof LanguageModel !== "undefined") void format.warm(LanguageModel);
       // A server that sent Retry-After rests that long for every ask and tab. A resting primary with a code that
@@ -434,9 +476,13 @@ function startExtension() {
           }
           if (!req.fresh && result.positionCheck === "ok" && version === settingsVersion) {
             cache.set(key, { result, time: Date.now() });
-            if (cache.size > 32) cache.delete(cache.keys().next().value);
+            while (cache.size > ANSWER_CAP) cache.delete(cache.keys().next().value);
+            void saveAnswers(cache);
           }
           keepResult(job, result);
+          // Answers so far, for the panel's one-time rating prompt (getPrefs.askRating). Never sent anywhere.
+          if (result.positionCheck === "ok") void chrome.storage.local.get("answered").then(({ answered }) =>
+            chrome.storage.local.set({ answered: (Number.isSafeInteger(answered) && answered > 0 ? answered : 0) + 1 })).catch(() => {});
           return;
         } catch (err) {
           signal.throwIfAborted();
@@ -446,7 +492,7 @@ function startExtension() {
             const wait = Math.max(err.retryAfter || 0, first.retryAfter || 0) || undefined;
             throw code === err.code ? Object.assign(err, { retryAfter: wait }) : Object.assign(failure(code), { retryAfter: wait });
           }
-          if (!TRANSIENT.has(err.code)) throw err;
+          if (!TRANSIENT.has(err.code) || err.accepted) throw err;
           first = err;
         }
       }
@@ -505,26 +551,37 @@ function startExtension() {
       chrome.tabs.sendMessage(tab.id, { type: "openPanel" }).catch(() => {});
   });
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-    if (!senderAllowed(sender) || !["getPrefs", "setPrefs", "openOptions", "guard"].includes(msg?.type)) return;
+    const types = senderAllowed(sender) ? ["getPrefs", "setPrefs", "openOptions", "guard"] :
+      pageAllowed(sender) ? ["answerCount", "clearAnswers"] : [];
+    if (!types.includes(msg?.type)) return;
     (async () => {
       await protectedStorage;
+      if (msg.type === "answerCount") return { count: [...(await loadAnswers()).values()].filter(live).length };
+      if (msg.type === "clearAnswers") {
+        const cleared = [...(await loadAnswers()).values()].filter(live).length;
+        await clearAnswers();
+        return { ok: true, cleared };
+      }
       if (msg.type === "openOptions") return chrome.runtime.openOptionsPage();
       if (msg.type === "guard") {
         const { token } = await chrome.storage.local.get("token");
         return guardFields(msg.result, /^hf_[A-Za-z0-9]+$/.test(token) ? token : null);
       }
       if (msg.type === "getPrefs") {
-        const { dock, firstUseSeen } = await chrome.storage.local.get(["dock", "firstUseSeen"]);
+        const { dock, firstUseSeen, answered, ratingSeen } =
+          await chrome.storage.local.get(["dock", "firstUseSeen", "answered", "ratingSeen"]);
         // The key the user actually bound to "open-panel" in chrome://extensions/shortcuts ("" when unbound).
         const commands = await chrome.commands?.getAll?.().catch(() => []) ?? [];
         const shortcut = commands.find((c) => c.name === "open-panel")?.shortcut || "";
         // workerFormats: this worker writes the answer card, so the content script doesn't warm up a model of its own.
+        // askRating: after 3 good answers, until the panel says the prompt was seen (setPrefs ratingSeen).
         return { dock: dock === "left" ? "left" : "right", firstUseSeen: firstUseSeen === true, shortcut,
-          workerFormats: typeof LanguageModel !== "undefined" };
+          workerFormats: typeof LanguageModel !== "undefined", askRating: answered >= 3 && ratingSeen !== true };
       }
       const prefs = {};
       if (["left", "right"].includes(msg.prefs?.dock)) prefs.dock = msg.prefs.dock;
       if (typeof msg.prefs?.firstUseSeen === "boolean") prefs.firstUseSeen = msg.prefs.firstUseSeen;
+      if (typeof msg.prefs?.ratingSeen === "boolean") prefs.ratingSeen = msg.prefs.ratingSeen;
       await chrome.storage.local.set(prefs);
       return { ok: true };
     })().then((value) => respond(value), () => respond(null));
