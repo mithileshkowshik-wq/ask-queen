@@ -1,6 +1,18 @@
 # Instructions for the Chrome Web Store reviewer
 
-For the "Test instructions" field. No account or login is needed anywhere.
+For the "Test instructions" field, which allows 500 characters. Paste this (440 characters):
+
+```
+No login needed.
+1. Open lichess.org/analysis and play 1.e4 e5 2.Nf3 Nc6 3.Bc4
+2. Click "Ask Queen" (bottom right), then "Got it"
+3. Click "Queen's move for Black". Answers take 15-60 s on free community GPU servers.
+"The free quota is used up" is expected with review traffic, not a bug: wait, or add a free Hugging Face token via its button.
+By design nothing appears on live games, puzzles or variants.
+Settings: click the toolbar icon.
+```
+
+The fuller version below is for reference, or for a reply if the reviewer asks for more:
 
 ```
 No login is required. Use the free lichess analysis board.
