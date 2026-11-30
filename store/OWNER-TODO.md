@@ -89,10 +89,10 @@ Confirmed by: ____________________ Date: ____________________
 
 ## 9. Uploading 1.1.0
 
-**Upload 1.1.0 only after 1.0.1 is live.** Each version is then reviewed on its own, and the 1.0.1 review is not
-disturbed by a second, larger upload.
+1.0.1 was never uploaded: 1.0.0 went live on 29 November 2026 and 1.1.0, which contains all of 1.0.1, goes up
+directly. Section 8's steps (screenshots, data use, review link) are folded in below.
 
-- [ ] Confirm 1.0.1 shows as published in the dashboard and installs from the store.
+- [ ] Confirm 1.0.0 shows as published and no other upload is pending review.
 - [ ] `manifest.json` already says 1.1.0. Run the tests (`cd test && npm test`), then build the zip with
       `sh scripts/package.sh`, which writes `dist/ask-queen-1.1.0.zip`.
 - [ ] Permissions are unchanged (still `storage` and the two server addresses), so Chrome shows users no new
